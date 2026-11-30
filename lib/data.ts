@@ -822,7 +822,8 @@ export async function getArticles(): Promise<Article[]> {
   const d = await db();
   const docs = await d
     .collection("articles")
-    .find({})
+    // List view only — skip the article body, which is the bulk of each doc.
+    .find({}, { projection: { slug: 1, title: 1, publishedAt: 1, summary: 1, category: 1 } })
     .sort({ publishedAt: -1 })
     .limit(20)
     .toArray();
