@@ -10,11 +10,15 @@
  */
 
 import { MongoClient, type Db } from "mongodb";
+import { unstable_cache } from "next/cache";
 import type { Article, ArticleDetail, EvOutcome, EvSignal, Fixture, League, LeagueStats, Prediction, Result, SettledEvSignal, TrackRecordRow, UpcomingFixtureWithSignal } from "./types";
 import { resolveCtaAffiliates, getAffiliateList, pickRandomAffiliate, type CtaAffiliate } from "./affiliates";
 import { LEAGUE_CODES } from "./leagues";
 import { getLiveApiFixtures, getLiveFixtureEvents } from "./liveScores";
 import { mapMatchEvent, type MatchEvent } from "./matchEvents";
+import { getLiveOddsForFixtures } from "./liveFixtures";
+import { MIN_EV, deVig, type Triple } from "./marketDisplay";
+import { bestPrice as sharedBestPrice } from "./bestPrice";
 
 /** Runs `fn` over `items` with at most `limit` in flight at once, preserving order. */
 async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -209,17 +213,24 @@ export async function getTrackRecord(): Promise<TrackRecordRow[]> {
 
 // ---------------------------------------------------------------- stats
 
-export async function getStats(): Promise<LeagueStats[]> {
+// Accuracy over every settled prediction — only changes when matches settle,
+// so a 5-minute cache is plenty and keeps this $lookup off the per-visit path.
+export const getStats = unstable_cache(loadStats, ["league-stats-v1"], { revalidate: 300 });
+
+async function loadStats(): Promise<LeagueStats[]> {
   const d = await db();
   const nowIso = new Date().toISOString();
 
   const pipeline = [
     { $match: { modelCorrect: { $in: [true, false] } } },
+    { $project: { matchId: 1, modelCorrect: 1 } },
     {
       $lookup: {
         from: "matches",
         localField: "matchId",
         foreignField: "_id",
+        // Only the two fields used below — not the whole match document.
+        pipeline: [{ $project: { league: 1, kickoffUtc: 1 } }],
         as: "match",
       },
     },
@@ -302,11 +313,20 @@ async function attachFixtureInfo(d: Db, matchIds: string[]): Promise<Map<string,
   const uniqueIds = [...new Set(matchIds)];
   if (uniqueIds.length === 0) return new Map();
 
-  const matches = await d.collection("matches").find({ _id: { $in: uniqueIds as any[] } }).toArray();
+  const matches = await d
+    .collection("matches")
+    .find(
+      { _id: { $in: uniqueIds as any[] } },
+      { projection: { homeTeamId: 1, awayTeamId: 1, kickoffUtc: 1, status: 1, season: 1, round: 1 } },
+    )
+    .toArray();
   const matchById = new Map(matches.map((m) => [String(m._id), m]));
 
   const teamIds = [...new Set(matches.flatMap((m) => [m.homeTeamId, m.awayTeamId]))];
-  const teamDocs = await d.collection("teams").find({ _id: { $in: teamIds as any[] } }).toArray();
+  const teamDocs = await d
+    .collection("teams")
+    .find({ _id: { $in: teamIds as any[] } }, { projection: { name: 1, "aliases.apiFootball": 1 } })
+    .toArray();
   const teamName = new Map(teamDocs.map((t) => [String(t._id), String(t.name)]));
   const teamApiFootballId = new Map(teamDocs.map((t) => [String(t._id), (t.aliases?.apiFootball as number | undefined) ?? null]));
 
@@ -329,10 +349,6 @@ async function attachFixtureInfo(d: Db, matchIds: string[]): Promise<Map<string,
   return out;
 }
 
-// Every match gets one ev_signals doc per selection (home/draw/away), most of
-// which are negative EV — i.e. not actually value. Without this floor every
-// match would show, drowning genuine value signals in noise.
-const MIN_EV = 0.05;
 
 /**
  * Live (unsettled) value signals, one card per MATCH — not per selection.
@@ -355,29 +371,48 @@ const MIN_EV = 0.05;
  * was happening to Premier League signals once European leagues (with
  * their own, sometimes larger, edges) were added.
  */
-export async function getEvSignals(): Promise<EvSignal[]> {
+async function loadEvSignals(): Promise<EvSignal[]> {
   const d = await db();
 
-  const candidates = await d
+  // Only the distinct match ids are needed here, not the full candidate docs.
+  const candidateIds = (await d
     .collection("ev_signals")
-    .find({ settledResult: null, ev: { $gte: MIN_EV } })
-    .sort({ ev: -1 })
-    .toArray();
-  const matchIds: string[] = [];
-  for (const c of candidates) {
-    const mid = String(c.matchId);
-    if (!matchIds.includes(mid)) matchIds.push(mid);
-  }
+    .distinct("matchId", { settledResult: null, ev: { $gte: MIN_EV } }))
+    .map(String);
+  if (candidateIds.length === 0) return [];
+
+  // Narrow to matches that are still upcoming BEFORE the heavy queries below.
+  // Unsettled ev_signals rows for past matches (settlement lag) otherwise
+  // pull every one of their signals and odds snapshots on every request,
+  // only to be discarded by the status/kickoff guard further down.
+  const nowIso = new Date().toISOString();
+  const matchIds = (await d
+    .collection("matches")
+    .find(
+      { _id: { $in: candidateIds as any[] }, status: "SCHEDULED", kickoffUtc: { $gt: nowIso } },
+      { projection: { _id: 1 } },
+    )
+    .toArray())
+    .map((m) => String(m._id));
   if (matchIds.length === 0) return [];
 
   const [allSignals, preds, info, snaps] = await Promise.all([
-    d.collection("ev_signals").find({ matchId: { $in: matchIds as any[] } }).toArray(),
-    d.collection("predictions").find({ matchId: { $in: matchIds as any[] } }).toArray(),
+    d.collection("ev_signals").find(
+      { matchId: { $in: matchIds as any[] } },
+      { projection: { matchId: 1, selection: 1, ev: 1, league: 1, createdAt: 1, modelProb: 1, marketProb: 1, bestPrice: 1, bestBookmaker: 1 } },
+    ).toArray(),
+    d.collection("predictions").find(
+      { matchId: { $in: matchIds as any[] } },
+      { projection: { matchId: 1, pick: 1, probs: 1 } },
+    ).toArray(),
     attachFixtureInfo(d, matchIds),
     // Live odds snapshots — the same source the Compare-books drawer reads —
     // so the "Back" CTAs never show a price/bookmaker that's gone stale
     // relative to what's in the drawer underneath them.
-    d.collection("odds_snapshots").find({ matchId: { $in: matchIds as any[] } }).toArray(),
+    d.collection("odds_snapshots").find(
+      { matchId: { $in: matchIds as any[] } },
+      { projection: { matchId: 1, bookmaker: 1, prices: 1 } },
+    ).toArray(),
   ]);
 
   const predByMatch = new Map(preds.map((p) => [String(p.matchId), p]));
@@ -428,16 +463,13 @@ export async function getEvSignals(): Promise<EvSignal[]> {
       const marketBest = rows.reduce((a, b) => (b.price > a.price ? b : a));
       marketProb = 1 / marketBest.price;
 
-      // Prefer the highest live price among bookmakers we actually have a
-      // real (non-fallback) affiliate deal with — that's the only price a
-      // "Back" click can honestly promise, and what Compare-books marks
-      // "Bet"-able.
-      const genuineRows = rows.filter((r): r is { bookmaker: string; price: number; cta: CtaAffiliate } => !!r.cta && !r.cta.isFallback);
-      if (genuineRows.length > 0) {
-        const best = genuineRows.reduce((a, b) => (b.price > a.price ? b : a));
-        bestPrice = best.price;
-        bestBookmaker = best.bookmaker;
-        cta = best.cta;
+      // Shared best-price logic (lib/bestPrice): partners first, then best price,
+      // so this card shows exactly the top row of the match page Best Odds panel.
+      const top = sharedBestPrice(rows.map((r) => ({ bookmaker: r.bookmaker, prices: { [selection]: r.price }, cta: r.cta })), selection).best;
+      if (top) {
+        bestPrice = top.price;
+        bestBookmaker = top.bookmaker;
+        cta = top.cta;
       }
     }
 
@@ -491,6 +523,16 @@ export async function getEvSignals(): Promise<EvSignal[]> {
         bestBookmaker: bestValueDoc.bestBookmaker as string,
       }),
       sameAsModel: pick === bestValueDoc.selection,
+      outcomes: Object.fromEntries((["home", "draw", "away"] as const).map((sel) => {
+        const doc = docs.find((s) => s.selection === sel);
+        return [sel, resolveOutcome(mid, sel, {
+          modelProb: ((pred.probs as Record<string, number> | undefined)?.[sel]) ?? (doc?.modelProb as number | undefined) ?? 0,
+          marketProb: (doc?.marketProb as number | undefined) ?? 0,
+          ev: (doc?.ev as number | undefined) ?? 0,
+          bestPrice: (doc?.bestPrice as number | undefined) ?? 0,
+          bestBookmaker: (doc?.bestBookmaker as string | undefined) ?? "",
+        })];
+      })) as EvSignal["outcomes"],
     });
   }
 
@@ -500,6 +542,19 @@ export async function getEvSignals(): Promise<EvSignal[]> {
     if (a.kickoff_utc !== b.kickoff_utc) return a.kickoff_utc < b.kickoff_utc ? -1 : 1;
     return b.bestValue.ev - a.bestValue.ev; // same kickoff — higher edge first
   });
+}
+
+// Homepage and /insights are force-dynamic, so without this every visit ran
+// the full signals build against Mongo. Cached for 60s (stale-while-revalidate
+// on Vercel, so visitors get the cached copy while it refreshes).
+const getEvSignalsCached = unstable_cache(loadEvSignals, ["ev-signals-v1"], { revalidate: 60 });
+
+export async function getEvSignals(): Promise<EvSignal[]> {
+  const rows = await getEvSignalsCached();
+  // Re-apply the kickoff guard on every request so a match that kicks off
+  // inside the cache window drops off immediately rather than up to 60s late.
+  const nowIso = new Date().toISOString();
+  return rows.filter((r) => r.kickoff_utc > nowIso);
 }
 
 // ---------------------------------------------------------------- live matches
@@ -520,6 +575,40 @@ export interface LiveMatchCard {
   cta: CtaAffiliate | null;  // random Betano/LiveScoreBet split — no single "best bookmaker" for a live match
   /** Most recent goal or card, for a one-line "⚽ 67' Kane" under the score. Null until the first one happens. */
   latestEvent: MatchEvent | null;
+  /** Margin-free probabilities from the live odds feed (live_fixtures); null when no live price. */
+  liveMarket: Triple | null;
+  /** Red cards per side, counted from the same live events as latestEvent. */
+  redCards: { home: number; away: number };
+  /**
+   * Best current partner price for the model's outcome, from the latest bookmaker snapshots via the
+   * shared best-price logic (partners first), so it matches the top row of the match page Best odds
+   * whenever a partner prices it. null when no partner has a price for that outcome; non-partner
+   * prices are never shown on the live card.
+   */
+  bestOdds: { price: number; bookmaker: string; name: string; partner: boolean; cta: CtaAffiliate | null; at: string | null } | null;
+}
+
+/** Attach each live card's best price (one odds_snapshots read for all cards). */
+async function attachLiveBestOdds(d: Db, cards: Omit<LiveMatchCard, "bestOdds">[]): Promise<LiveMatchCard[]> {
+  if (cards.length === 0) return [];
+  const snaps = await d.collection("odds_snapshots")
+    .find({ matchId: { $in: cards.map((c) => c.matchId) as any[] } }, { projection: { matchId: 1, bookmaker: 1, prices: 1, fetchedAt: 1 } })
+    .toArray();
+  const ctaByBookmaker = await resolveCtaAffiliates([...new Set(snaps.map((s) => String(s.bookmaker)))]);
+  return cards.map((c) => {
+    if (!c.modelPick) return { ...c, bestOdds: null };
+    const rows = snaps.filter((s) => String(s.matchId) === c.matchId).map((s) => ({
+      bookmaker: String(s.bookmaker),
+      prices: (s.prices ?? {}) as Record<"home" | "draw" | "away", number | null>,
+      fetchedAt: s.fetchedAt instanceof Date ? s.fetchedAt.toISOString() : s.fetchedAt ? String(s.fetchedAt) : null,
+      cta: ctaByBookmaker.get(String(s.bookmaker)) ?? null,
+    }));
+    const { best, at } = sharedBestPrice(rows, c.modelPick);
+    return {
+      ...c,
+      bestOdds: best?.partner && best.cta ? { price: best.price, bookmaker: best.bookmaker, name: best.name, partner: true, cta: best.cta, at } : null,
+    };
+  });
 }
 
 /**
@@ -539,10 +628,11 @@ export async function getLiveMatches(): Promise<LiveMatchCard[]> {
   if (matches.length === 0) return [];
 
   const matchIds = matches.map((m) => String(m._id));
-  const [preds, sigs, affiliateList] = await Promise.all([
+  const [preds, sigs, affiliateList, liveOdds] = await Promise.all([
     d.collection("predictions").find({ matchId: { $in: matchIds as any[] } }).toArray(),
     d.collection("ev_signals").find({ matchId: { $in: matchIds as any[] } }).toArray(),
     getAffiliateList(),
+    getLiveOddsForFixtures(apiIds),
   ]);
   const predByMatch = new Map(preds.map((p) => [String(p.matchId), p]));
   const sigByKey = new Map(sigs.map((s) => [`${s.matchId}:${s.selection}`, s]));
@@ -566,7 +656,7 @@ export async function getLiveMatches(): Promise<LiveMatchCard[]> {
     await mapWithConcurrency(apiIdList, 5, async (id) => [id, await getLiveFixtureEvents(id)] as const)
   );
 
-  return matches.map((m): LiveMatchCard => {
+  return attachLiveBestOdds(d, matches.map((m): Omit<LiveMatchCard, "bestOdds"> => {
     const mid = String(m._id);
     const apiId = m.sourceRefs?.apiFootballFixtureId as number | undefined;
     const live = apiId != null ? fixtureByApiId.get(apiId) : undefined;
@@ -585,6 +675,9 @@ export async function getLiveMatches(): Promise<LiveMatchCard[]> {
       return k.includes("goal") || k.includes("card");
     });
     const latestEvent = latestRaw ? mapMatchEvent(latestRaw, homeApiFootballId) : null;
+    const mapped = rawEvents.map((e) => mapMatchEvent(e, homeApiFootballId)).filter((e) => /red/i.test(e.detail ?? ""));
+    const redCards = { home: mapped.filter((e) => e.side === "home").length, away: mapped.filter((e) => e.side === "away").length };
+    const odds = apiId != null ? liveOdds.get(apiId) : undefined;
 
     return {
       matchId: mid,
@@ -604,12 +697,18 @@ export async function getLiveMatches(): Promise<LiveMatchCard[]> {
       marketProb: sig ? (sig.marketProb as number) : null,
       cta: pickRandomAffiliate(affiliateList),
       latestEvent,
+      liveMarket: deVig(odds?.liveOdds),
+      redCards,
     };
-  });
+  }));
 }
 
 /** Settled EV signals (WIN/LOSE/VOID), most recent first — the public track record. */
-export async function getSettledEvSignals(): Promise<SettledEvSignal[]> {
+// `settledResult: {$ne: null}` + sort on createdAt can't use a tight index and
+// scans ev_signals; settled rows only change when matches settle, so cache 5 min.
+export const getSettledEvSignals = unstable_cache(loadSettledEvSignals, ["settled-ev-signals-v1"], { revalidate: 300 });
+
+async function loadSettledEvSignals(): Promise<SettledEvSignal[]> {
   const d = await db();
   const signals = await d
     .collection("ev_signals")
@@ -645,28 +744,52 @@ export async function getSettledEvSignals(): Promise<SettledEvSignal[]> {
  * only when that best EV clears MIN_EV, so the "EV badge" means genuine value
  * rather than a raw best-of-three-selections that may be negative.
  */
+// Cached 60s across all instances; the per-request filter in the wrapper
+// drops anything that kicks off inside the cache window.
+const getUpcomingWithSignalsCached = unstable_cache(loadUpcomingWithSignals, ["upcoming-signals-v1"], { revalidate: 60 });
+
 export async function getUpcomingWithSignals(): Promise<UpcomingFixtureWithSignal[]> {
+  const rows = await getUpcomingWithSignalsCached();
+  const nowIso = new Date().toISOString();
+  return rows.filter((r) => r.fixture.kickoff_utc >= nowIso);
+}
+
+async function loadUpcomingWithSignals(): Promise<UpcomingFixtureWithSignal[]> {
   const d = await db();
   const now = new Date().toISOString();
   const horizon = new Date(Date.now() + 14 * 86400_000).toISOString();
 
   const matches = await d
     .collection("matches")
-    .find({ status: "SCHEDULED", kickoffUtc: { $gte: now, $lte: horizon } })
+    .find(
+      { status: "SCHEDULED", kickoffUtc: { $gte: now, $lte: horizon } },
+      { projection: { league: 1, season: 1, kickoffUtc: 1, homeTeamId: 1, awayTeamId: 1, round: 1 } },
+    )
     .sort({ kickoffUtc: 1 })
     .toArray();
 
   if (matches.length === 0) return [];
 
   const matchIds = matches.map((m) => m._id);
+  const teamIds = [...new Set(matches.flatMap((m) => [m.homeTeamId, m.awayTeamId]))];
 
-  const preds = await d.collection("predictions").find({ matchId: { $in: matchIds as any[] } }).toArray();
+  // Independent lookups — run in parallel rather than one after another.
+  const [preds, sigs, teamDocs] = await Promise.all([
+    d.collection("predictions").find(
+      { matchId: { $in: matchIds as any[] } },
+      { projection: { matchId: 1, modelVersion: 1, probs: 1, pick: 1, frozenAt: 1, hash: 1, modelCorrect: 1 } },
+    ).toArray(),
+    d.collection("ev_signals").find(
+      { matchId: { $in: matchIds as any[] }, settledResult: null, ev: { $gte: MIN_EV } },
+      { projection: { matchId: 1, selection: 1, ev: 1, bestPrice: 1, bestBookmaker: 1 } },
+    ).toArray(),
+    d.collection("teams").find(
+      { _id: { $in: teamIds as any[] } },
+      { projection: { name: 1, "aliases.apiFootball": 1 } },
+    ).toArray(),
+  ]);
+
   const predByMatch = new Map(preds.map((p) => [String(p.matchId), p]));
-
-  const sigs = await d
-    .collection("ev_signals")
-    .find({ matchId: { $in: matchIds as any[] }, settledResult: null, ev: { $gte: MIN_EV } })
-    .toArray();
   const bestSignalByMatch = new Map<string, (typeof sigs)[number]>();
   for (const s of sigs) {
     const mid = String(s.matchId);
@@ -674,8 +797,6 @@ export async function getUpcomingWithSignals(): Promise<UpcomingFixtureWithSigna
     if (!cur || (s.ev as number) > (cur.ev as number)) bestSignalByMatch.set(mid, s);
   }
 
-  const teamIds = [...new Set(matches.flatMap((m) => [m.homeTeamId, m.awayTeamId]))];
-  const teamDocs = await d.collection("teams").find({ _id: { $in: teamIds as any[] } }).toArray();
   const teamName = new Map(teamDocs.map((t) => [String(t._id), String(t.name)]));
   const teamApiFootballId = new Map(teamDocs.map((t) => [String(t._id), (t.aliases?.apiFootball as number | undefined) ?? null]));
 
@@ -727,7 +848,8 @@ export async function getArticles(): Promise<Article[]> {
   const d = await db();
   const docs = await d
     .collection("articles")
-    .find({})
+    // List view only — skip the article body, which is the bulk of each doc.
+    .find({}, { projection: { slug: 1, title: 1, publishedAt: 1, summary: 1, category: 1 } })
     .sort({ publishedAt: -1 })
     .limit(20)
     .toArray();

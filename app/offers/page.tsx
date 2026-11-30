@@ -11,6 +11,8 @@ import SpinzwinPromo from "@/components/SpinzwinPromo";
 import MonsterCasinoPromo from "@/components/MonsterCasinoPromo";
 import Bet247Promo from "@/components/Bet247Promo";
 import BetwayPromo from "@/components/BetwayPromo";
+import VirginBetPromo from "@/components/VirginBetPromo";
+import SpreadexPromo from "@/components/SpreadexPromo";
 import Bet10Promo from "@/components/Bet10Promo";
 import GrosvenorPromo from "@/components/GrosvenorPromo";
 import CopyBetPromo from "@/components/CopyBetPromo";
@@ -38,9 +40,11 @@ const PROMO_BY_ID: Record<string, ComponentType> = {
   spinzwin: SpinzwinPromo,
   "monster-sports": MonsterCasinoPromo,
   "247bet": Bet247Promo,
+  virginbet: VirginBetPromo,
   betway: BetwayPromo,
   "10bet": Bet10Promo,
   grosvenor: GrosvenorPromo,
+  spreadex: SpreadexPromo,
   copybet: CopyBetPromo,
 };
 
@@ -68,7 +72,7 @@ export default async function OffersPage() {
         })}
       </div>
 
-      <BetwayPromo />
+      <VirginBetPromo />
     </div>
   );
 }

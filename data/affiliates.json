@@ -31,5 +31,27 @@
     "termsLabel": "T&Cs apply",
     "brandColor": "#CEE53F",
     "priority": 32
+  },
+  {
+    "id": "virginbet",
+    "name": "Virgin Bet",
+    "tagline": "Sports Betting",
+    "badge": "New Offer",
+    "logoInitials": "VB",
+    "href": "https://wl-uk.virginbet.com/C.ashx?btag=a_47040b_175c_&affid=33688&siteid=47040&adid=175&c=",
+    "termsLabel": "T&Cs apply",
+    "brandColor": "#E10A0A",
+    "priority": 5
+  },
+  {
+    "id": "spreadex",
+    "name": "Spreadex",
+    "tagline": "Sports Betting",
+    "badge": "New Offer",
+    "logoInitials": "SX",
+    "href": "https://spreadex.com/?tid=984969",
+    "termsLabel": "T&Cs apply",
+    "brandColor": "#BE312C",
+    "priority": 39
   }
 ]

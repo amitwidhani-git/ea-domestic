@@ -16,7 +16,8 @@ import MogobetPromo from "@/components/MogobetPromo";
 import FruityKingPromo from "@/components/FruityKingPromo";
 import MonsterCasinoPromo from "@/components/MonsterCasinoPromo";
 import SpinzwinPromo from "@/components/SpinzwinPromo";
-import BetwayPromo from "@/components/BetwayPromo";
+import VirginBetPromo from "@/components/VirginBetPromo";
+import SpreadexPromo from "@/components/SpreadexPromo";
 import Bet10Promo from "@/components/Bet10Promo";
 import SubscribeRegister from "@/components/SubscribeRegister";
 import { useBackFrom } from "@/lib/useBackFrom";
@@ -38,6 +39,8 @@ const STRIP_PROMOS: { id: string; Promo: React.ComponentType }[] = [
   { id: "spinzwin", Promo: SpinzwinPromo },
   { id: "betmaze", Promo: BetMazePromo },
   { id: "10bet", Promo: Bet10Promo },
+  { id: "virginbet", Promo: VirginBetPromo },
+  { id: "spreadex", Promo: SpreadexPromo },
 ];
 const FIRST_WEEK_ID = "betano";
 
@@ -456,7 +459,7 @@ function SchedulePageInner() {
         </section>
         );
       })}
-      <BetwayPromo />
+      <VirginBetPromo />
 
       <SubscribeRegister source="schedule" compact={false} />
     </div>
