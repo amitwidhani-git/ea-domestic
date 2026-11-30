@@ -184,7 +184,7 @@ export default async function TeamsPage() {
                   const ordinal = leagueOrder.indexOf(league);
                   const StripPromo = ordinal >= 1 ? promoRotation[ordinal - 1] : null;
                   return (
-                    <LeagueSection key={league} league={league} teams={teams} euroBadges={euroBadges} stripPromo={StripPromo} />
+                    <LeagueSection key={league} league={league} teams={teams} euroBadges={euroBadges} stripPromo={StripPromo && <StripPromo />} />
                   );
                 })}
               </CountryBlock>
