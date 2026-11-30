@@ -704,7 +704,11 @@ export async function getLiveMatches(): Promise<LiveMatchCard[]> {
 }
 
 /** Settled EV signals (WIN/LOSE/VOID), most recent first — the public track record. */
-export async function getSettledEvSignals(): Promise<SettledEvSignal[]> {
+// `settledResult: {$ne: null}` + sort on createdAt can't use a tight index and
+// scans ev_signals; settled rows only change when matches settle, so cache 5 min.
+export const getSettledEvSignals = unstable_cache(loadSettledEvSignals, ["settled-ev-signals-v1"], { revalidate: 300 });
+
+async function loadSettledEvSignals(): Promise<SettledEvSignal[]> {
   const d = await db();
   const signals = await d
     .collection("ev_signals")
