@@ -6,7 +6,7 @@ import ClubCrest from "@/components/ClubCrest";
 import LeagueBadge from "@/components/LeagueBadge";
 import ProbBar from "@/components/ProbBar";
 import FrozenStamp from "@/components/FrozenStamp";
-import BetwayPromo from "@/components/BetwayPromo";
+import VirginBetPromo from "@/components/VirginBetPromo";
 import Bet247Promo from "@/components/Bet247Promo";
 import type { League } from "@/lib/types";
 import { deriveInjurySeverity, type InjurySeverity } from "@/lib/injuries";
@@ -262,9 +262,9 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
 
   return (
     <div className="space-y-10">
-      {/* Fixed strip promos, same convention as the other pages — Betway leads
+      {/* Fixed strip promos, same convention as the other pages — Virgin Bet leads
           every team page, Bet247 closes it, for all leagues present and future. */}
-      <BetwayPromo />
+      <VirginBetPromo />
 
       <Link href="/teams" className="font-data text-xs text-muted hover:text-ink">
         ← All Teams

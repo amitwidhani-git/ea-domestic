@@ -7,7 +7,7 @@ import { getFixtures } from "@/lib/data";
 import type { RelatedFixtures } from "@/components/MatchExtras";
 import BackLink from "@/components/BackLink";
 import LivescorebetPromo from "@/components/LivescorebetPromo";
-import BetwayPromo from "@/components/BetwayPromo";
+import VirginBetPromo from "@/components/VirginBetPromo";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +41,7 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
       <LivescorebetPromo />
       <BackLink fallbackHref="/insights" />
       <MatchLiveUpdater matchId={matchId} initialData={detail} isLive={isLive} related={related} />
-      <BetwayPromo />
+      <VirginBetPromo />
     </div>
   );
 }

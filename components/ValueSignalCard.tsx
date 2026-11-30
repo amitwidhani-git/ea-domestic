@@ -307,31 +307,37 @@ export default function ValueSignalCard({
               <tbody>
                 {cmpRows.map((r) => {
                   const isBestRow = bestValueBook?.bookmaker === r.bookmaker;
+                  // Only a genuine (non-fallback) affiliate match makes its prices links — with
+                  // ~20 books listed, defaulting every row to the same partner would misleadingly
+                  // imply we're partnered with all of them. Other books get the neutral badge.
+                  const cta = isPartner(r) ? r.cta! : null;
                   return (
                     <tr key={r.bookmaker} className="border-t border-line/60">
                       <td className="py-1.5 pr-2">
                         <div className="flex items-center gap-1.5">
+                          {/* Fixed slot so names line up behind the wider wordmark badges */}
+                          <span className="flex w-7 shrink-0"><BookmakerLogo cta={cta} name={r.displayName} /></span>
                           <span className="font-semibold">{r.displayName}</span>
-                          {/* Only a genuine (non-fallback) affiliate match gets a Bet button
-                              here — with ~20 books listed, defaulting every row to the same
-                              partner would misleadingly imply we're partnered with all of them. */}
-                          {r.cta && !r.cta.isFallback && (
-                            <a href={`/go/${r.cta.affiliateId}`} rel="sponsored nofollow" target="_blank"
-                              onClick={() => trackAffiliateClick({ bookmaker: r.cta!.affiliateId, matchId: signal.match_id, league: signal.league, odds: r.prices[signal.bestValue.selection] })}
-                              className="flex items-center gap-1 rounded-[6px] border border-accent/40 px-1.5 py-0.5 font-data text-[10px] font-bold text-accent-ink hover:bg-accent/10">
-                              <BookmakerLogo cta={r.cta} name={r.displayName} /> Bet
-                            </a>
-                          )}
                         </div>
                       </td>
-                      {(["home", "draw", "away"] as const).map((sel) => (
-                        <td
-                          key={sel}
-                          className={`px-2 py-1.5 text-right ${sel === signal.bestValue.selection && isBestRow ? "font-bold text-accent-ink" : ""}`}
-                        >
-                          {showPrice(r.prices[sel], oddsFmt)}
-                        </td>
-                      ))}
+                      {(["home", "draw", "away"] as const).map((sel) => {
+                        const price = showPrice(r.prices[sel], oddsFmt);
+                        return (
+                          <td
+                            key={sel}
+                            className={`px-2 py-1.5 text-right ${sel === signal.bestValue.selection && isBestRow ? "font-bold text-accent-ink" : ""}`}
+                          >
+                            {cta && r.prices[sel] != null ? (
+                              <a href={`/go/${cta.affiliateId}`} rel="sponsored nofollow" target="_blank"
+                                onClick={() => trackAffiliateClick({ bookmaker: cta.affiliateId, matchId: signal.match_id, league: signal.league, odds: r.prices[sel] })}
+                                title={`Bet at ${price} with ${r.displayName} (opens in a new tab)`}
+                                className="underline decoration-accent/50 decoration-dotted underline-offset-[3px] hover:text-accent-ink hover:decoration-solid">
+                                {price}
+                              </a>
+                            ) : price}
+                          </td>
+                        );
+                      })}
                     </tr>
                   );
                 })}

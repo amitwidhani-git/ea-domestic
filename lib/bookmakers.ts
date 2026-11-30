@@ -23,6 +23,8 @@ const DISPLAY_NAMES: Record<string, string> = {
   betano: "Betano",
   "10bet": "10Bet",
   copybet: "CopyBet",
+  virginbet: "Virgin Bet",
+  spreadex: "Spreadex",
 };
 
 export function bookmakerName(key: string): string {

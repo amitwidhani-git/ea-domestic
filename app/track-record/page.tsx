@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import LivescorebetPromo from "@/components/LivescorebetPromo";
-import BetwayPromo from "@/components/BetwayPromo";
+import VirginBetPromo from "@/components/VirginBetPromo";
+import SpreadexPromo from "@/components/SpreadexPromo";
 import GrosvenorPromo from "@/components/GrosvenorPromo";
-import CopyBetPromo from "@/components/CopyBetPromo";
 import Bet10Promo from "@/components/Bet10Promo";
 import TrackRecordDashboard, { SHOW_FULL_RESULTS_LINK, TABS, type TrackRecordTab } from "@/components/track-record/TrackRecordDashboard";
 import { buildReport, getGameRecord, getLiveFacts, getMarketStats, getRecordStats, getSnapshot, parseGameQuery } from "@/lib/trackRecord";
@@ -98,13 +98,14 @@ export default async function TrackRecordPage({ searchParams }: { searchParams: 
           </Link>
         </h2>
         <div className="divide-y divide-line border-y border-line">
+          <VirginBetPromo />
           <Bet10Promo />
-          <CopyBetPromo />
+          <SpreadexPromo />
           <GrosvenorPromo />
         </div>
       </section>
 
-      <BetwayPromo />
+      <VirginBetPromo />
     </div>
   );
 }

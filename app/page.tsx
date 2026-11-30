@@ -3,7 +3,7 @@ import Link from "next/link";
 import EdgesExplorer from "@/components/EdgesExplorer";
 import LiveMatchesBar from "@/components/LiveMatchesBar";
 import LivescorebetPromo from "@/components/LivescorebetPromo";
-import BetwayPromo from "@/components/BetwayPromo";
+import VirginBetPromo from "@/components/VirginBetPromo";
 import RecentResultsTicker from "@/components/RecentResultsTicker";
 import GameTeaser from "@/components/game/GameTeaser";
 import { getEvSignals, getStats, getArticles, getLiveMatches } from "@/lib/data";
@@ -193,7 +193,7 @@ export default async function HomePage() {
 
         <GameTeaser />
 
-        <BetwayPromo />
+        <VirginBetPromo />
       </div>
     </div>
   );

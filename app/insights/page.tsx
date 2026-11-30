@@ -1,6 +1,6 @@
 import Link from "next/link";
 import LivescorebetPromo from "@/components/LivescorebetPromo";
-import BetwayPromo from "@/components/BetwayPromo";
+import VirginBetPromo from "@/components/VirginBetPromo";
 import InsightsFixtures from "@/components/InsightsFixtures";
 import SettledSignalsSection from "@/components/SettledSignalsSection";
 import { getArticles, getEvSignals, getSettledEvSignals } from "@/lib/data";
@@ -40,7 +40,7 @@ export default async function InsightsPage() {
           </ul>
         )}
       </section>
-      <BetwayPromo />
+      <VirginBetPromo />
     </div>
   );
 }

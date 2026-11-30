@@ -11,6 +11,8 @@ import MonsterCasinoPromo from "@/components/MonsterCasinoPromo";
 import SpinzwinPromo from "@/components/SpinzwinPromo";
 import Bet247Promo from "@/components/Bet247Promo";
 import BetwayPromo from "@/components/BetwayPromo";
+import VirginBetPromo from "@/components/VirginBetPromo";
+import SpreadexPromo from "@/components/SpreadexPromo";
 import LeagueSection, { type TeamDoc } from "@/components/teams/LeagueSection";
 import CountryBlock from "@/components/teams/CountryBlock";
 import EuroFilterBar from "@/components/teams/EuroFilterBar";
@@ -25,7 +27,7 @@ import { COUNTRIES, COUNTRY_LEAGUES, CONTINENTAL_LEAGUES, LEAGUES, type League }
 const STRIP_PROMOS: React.ComponentType[] = [
   BetanoPromo, LivescorebetPromo, BetsunaPromo, BetrinoPromo, MogobetPromo,
   FruityKingPromo, MonsterCasinoPromo, SpinzwinPromo, BetMazePromo,
-  Bet247Promo, BetwayPromo,
+  Bet247Promo, BetwayPromo, VirginBetPromo, SpreadexPromo,
 ];
 
 function shuffled<T>(arr: readonly T[]): T[] {
@@ -189,7 +191,7 @@ export default async function TeamsPage() {
             );
           })}
 
-          <BetwayPromo />
+          <VirginBetPromo />
         </div>
       </EuroFilterProvider>
     </Suspense>

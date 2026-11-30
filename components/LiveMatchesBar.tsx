@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import LeagueBadge from "@/components/LeagueBadge";
 import ClubCrest from "@/components/ClubCrest";
@@ -163,15 +163,60 @@ export default function LiveMatchesBar({ initial }: { initial: LiveMatchCard[] }
     return () => { cancelled = true; clearInterval(id); };
   }, []);
 
+  // Desktop has no swipe and the scrollbar is hidden, so mice get prev/next arrows and
+  // click-and-drag. Touch keeps native swiping; the arrows are hidden on coarse pointers.
+  const strip = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ start: true, end: true });
+  useEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    const update = () => setEdges({ start: el.scrollLeft <= 1, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 });
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => { el.removeEventListener("scroll", update); ro.disconnect(); };
+  }, [matches.length]);
+  const page = (dir: 1 | -1) => strip.current?.scrollBy({ left: dir * Math.max(272, strip.current.clientWidth - 272), behavior: "smooth" });
+
+  // Mouse drag: past a few pixels it scrolls instead of clicking the card underneath.
+  const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType !== "mouse" || e.button !== 0 || !strip.current) return;
+    drag.current = { x: e.clientX, left: strip.current.scrollLeft, moved: false };
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = drag.current, el = strip.current;
+    if (!d || !el) return;
+    if (!d.moved && Math.abs(e.clientX - d.x) > 5) { d.moved = true; el.setPointerCapture(e.pointerId); }
+    if (d.moved) el.scrollLeft = d.left - (e.clientX - d.x);
+  };
+  const onPointerUp = () => { setTimeout(() => { drag.current = null; }, 0); };
+  const onClickCapture = (e: React.MouseEvent) => { if (drag.current?.moved) { e.preventDefault(); e.stopPropagation(); } };
+
   // #live is where the retired Live hub (/live) redirects to; keep the anchor even when nothing is in play.
   if (matches.length === 0) return <div id="live" aria-hidden="true" />;
 
+  const arrow = "flex h-8 w-8 items-center justify-center rounded-full border border-line text-muted transition-colors hover:border-muted hover:text-ink disabled:pointer-events-none disabled:opacity-30";
   return (
     <section id="live" className="scroll-mt-20">
       <h2 className="mb-3 flex items-center gap-2 font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">
         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-live" aria-hidden="true" /> Live now ({matches.length})
+        {!(edges.start && edges.end) && (
+          <span className="ml-auto flex gap-2 pointer-coarse:hidden">
+            <button type="button" aria-label="Previous live matches" disabled={edges.start} onClick={() => page(-1)} className={arrow}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+            </button>
+            <button type="button" aria-label="Next live matches" disabled={edges.end} onClick={() => page(1)} className={arrow}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+            </button>
+          </span>
+        )}
       </h2>
-      <div className="flex gap-8 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={strip}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+        onClickCapture={onClickCapture} onDragStart={(e) => e.preventDefault()}
+        className="flex gap-8 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pointer-fine:cursor-grab pointer-fine:active:cursor-grabbing">
         {matches.map((m) => <LiveCard key={m.matchId} m={m} backFrom={backFrom} />)}
       </div>
     </section>

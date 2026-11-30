@@ -19,6 +19,8 @@ import MonsterCasinoPromo from "@/components/MonsterCasinoPromo";
 import SpinzwinPromo from "@/components/SpinzwinPromo";
 import Bet247Promo from "@/components/Bet247Promo";
 import BetwayPromo from "@/components/BetwayPromo";
+import VirginBetPromo from "@/components/VirginBetPromo";
+import SpreadexPromo from "@/components/SpreadexPromo";
 import { useBackFrom } from "@/lib/useBackFrom";
 import { WHENS, inWhen, type WhenKey } from "@/lib/when";
 import { Count, OptLabel, OverflowGroup, competitionOptions, optClass } from "@/components/FilterTabs";
@@ -29,12 +31,12 @@ import type { EvSignal, League, UpcomingFixtureWithSignal } from "@/lib/types";
 // (replacing the generic placeholder AffiliateBar previously used there).
 const STRIP_BANNERS = [
   BetanoPromo, LivescorebetPromo, BetMazePromo, BetrinoPromo, BetsunaPromo,
-  FruityKingPromo, MogobetPromo, MonsterCasinoPromo, SpinzwinPromo, Bet247Promo, BetwayPromo,
+  FruityKingPromo, MogobetPromo, MonsterCasinoPromo, SpinzwinPromo, Bet247Promo, BetwayPromo, VirginBetPromo, SpreadexPromo,
 ];
 
 // Value Signals gets its own, smaller rotation — just the two newest/priority
 // partners, per request — rather than the full All Fixtures pool.
-const VALUE_SIGNAL_STRIPS = [BetwayPromo, Bet247Promo];
+const VALUE_SIGNAL_STRIPS = [VirginBetPromo, BetwayPromo, Bet247Promo];
 
 function shuffled<T>(arr: T[]): T[] {
   const a = [...arr];
@@ -264,7 +266,7 @@ export default function InsightsFixtures({
   const [pendingHash, setPendingHash] = useState<string | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(null);
 
-  // One real strip banner (Betway/247Bet) per every-8-cards slot in Value
+  // One real strip banner (Virgin Bet/Betway/247Bet) per every-8-cards slot in Value
   // Signals, picked once client-side (never during SSR, so it can't mismatch
   // on hydration) and grown — never reshuffled — as the list needs more slots.
   const [valueStripPicks, setValueStripPicks] = useState<(typeof VALUE_SIGNAL_STRIPS)[number][]>([]);
