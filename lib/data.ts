@@ -744,28 +744,52 @@ async function loadSettledEvSignals(): Promise<SettledEvSignal[]> {
  * only when that best EV clears MIN_EV, so the "EV badge" means genuine value
  * rather than a raw best-of-three-selections that may be negative.
  */
+// Cached 60s across all instances; the per-request filter in the wrapper
+// drops anything that kicks off inside the cache window.
+const getUpcomingWithSignalsCached = unstable_cache(loadUpcomingWithSignals, ["upcoming-signals-v1"], { revalidate: 60 });
+
 export async function getUpcomingWithSignals(): Promise<UpcomingFixtureWithSignal[]> {
+  const rows = await getUpcomingWithSignalsCached();
+  const nowIso = new Date().toISOString();
+  return rows.filter((r) => r.fixture.kickoff_utc >= nowIso);
+}
+
+async function loadUpcomingWithSignals(): Promise<UpcomingFixtureWithSignal[]> {
   const d = await db();
   const now = new Date().toISOString();
   const horizon = new Date(Date.now() + 14 * 86400_000).toISOString();
 
   const matches = await d
     .collection("matches")
-    .find({ status: "SCHEDULED", kickoffUtc: { $gte: now, $lte: horizon } })
+    .find(
+      { status: "SCHEDULED", kickoffUtc: { $gte: now, $lte: horizon } },
+      { projection: { league: 1, season: 1, kickoffUtc: 1, homeTeamId: 1, awayTeamId: 1, round: 1 } },
+    )
     .sort({ kickoffUtc: 1 })
     .toArray();
 
   if (matches.length === 0) return [];
 
   const matchIds = matches.map((m) => m._id);
+  const teamIds = [...new Set(matches.flatMap((m) => [m.homeTeamId, m.awayTeamId]))];
 
-  const preds = await d.collection("predictions").find({ matchId: { $in: matchIds as any[] } }).toArray();
+  // Independent lookups — run in parallel rather than one after another.
+  const [preds, sigs, teamDocs] = await Promise.all([
+    d.collection("predictions").find(
+      { matchId: { $in: matchIds as any[] } },
+      { projection: { matchId: 1, modelVersion: 1, probs: 1, pick: 1, frozenAt: 1, hash: 1, modelCorrect: 1 } },
+    ).toArray(),
+    d.collection("ev_signals").find(
+      { matchId: { $in: matchIds as any[] }, settledResult: null, ev: { $gte: MIN_EV } },
+      { projection: { matchId: 1, selection: 1, ev: 1, bestPrice: 1, bestBookmaker: 1 } },
+    ).toArray(),
+    d.collection("teams").find(
+      { _id: { $in: teamIds as any[] } },
+      { projection: { name: 1, "aliases.apiFootball": 1 } },
+    ).toArray(),
+  ]);
+
   const predByMatch = new Map(preds.map((p) => [String(p.matchId), p]));
-
-  const sigs = await d
-    .collection("ev_signals")
-    .find({ matchId: { $in: matchIds as any[] }, settledResult: null, ev: { $gte: MIN_EV } })
-    .toArray();
   const bestSignalByMatch = new Map<string, (typeof sigs)[number]>();
   for (const s of sigs) {
     const mid = String(s.matchId);
@@ -773,8 +797,6 @@ export async function getUpcomingWithSignals(): Promise<UpcomingFixtureWithSigna
     if (!cur || (s.ev as number) > (cur.ev as number)) bestSignalByMatch.set(mid, s);
   }
 
-  const teamIds = [...new Set(matches.flatMap((m) => [m.homeTeamId, m.awayTeamId]))];
-  const teamDocs = await d.collection("teams").find({ _id: { $in: teamIds as any[] } }).toArray();
   const teamName = new Map(teamDocs.map((t) => [String(t._id), String(t.name)]));
   const teamApiFootballId = new Map(teamDocs.map((t) => [String(t._id), (t.aliases?.apiFootball as number | undefined) ?? null]));
 

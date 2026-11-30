@@ -12,6 +12,7 @@
  * and a defensive event mapper since `events` is empty in every sample seen
  * so far and its populated shape hasn't been observed firsthand.
  */
+import { unstable_cache } from "next/cache";
 import { getDb } from "./data";
 import { eventIcon, formatMinute, type MatchEvent } from "./matchEvents";
 
@@ -244,10 +245,10 @@ async function collection() {
  */
 async function fallbackPrematchOdds(fixtureId: number): Promise<{ home: number; draw: number; away: number } | null> {
   const db = await getDb();
-  const match = await db.collection("matches").findOne({ "sourceRefs.apiFootballFixtureId": fixtureId });
+  const match = await db.collection("matches").findOne({ "sourceRefs.apiFootballFixtureId": fixtureId }, { projection: { _id: 1 } });
   if (!match) return null;
 
-  const snaps = await db.collection("odds_snapshots").find({ matchId: String(match._id) }).toArray();
+  const snaps = await db.collection("odds_snapshots").find({ matchId: String(match._id) }, { projection: { prices: 1 } }).toArray();
   if (snaps.length === 0) return null;
 
   const best = (side: "home" | "draw" | "away") =>
@@ -262,12 +263,27 @@ async function withPrematchFallback(m: LiveMatch): Promise<LiveMatch> {
   return fallback ? { ...m, prematchOdds: fallback } : m;
 }
 
-export async function getLiveMatches(): Promise<LiveMatch[]> {
+async function loadLiveMatches(): Promise<LiveMatch[]> {
   const col = await collection();
-  const docs = await col.find({ "status.short": { $in: [...LIVE_STATUS_SHORTS] } }).toArray();
+  // Two-phase read: abandoned docs (poller stopped mid-match, status stuck on
+  // "2H") keep matching the live-status filter forever, and each carries its
+  // full oddsHistory/stats/events. Check freshness on a tiny projection first,
+  // then load full documents only for fixtures that are genuinely live.
+  const heads = await col
+    .find({ "status.short": { $in: [...LIVE_STATUS_SHORTS] } }, { projection: { fixtureId: 1, updatedAt: 1, polledAt: 1 } })
+    .toArray();
+  const freshIds = heads.filter((h) => isFresh(h as LiveFixtureDoc)).map((h) => h.fixtureId);
+  if (freshIds.length === 0) return [];
+
+  const docs = await col.find({ fixtureId: { $in: freshIds } }).toArray();
   const matches = docs.filter(isFresh).map(toLiveMatch).sort((a, b) => (b.status.elapsed ?? 0) - (a.status.elapsed ?? 0));
   return Promise.all(matches.map(withPrematchFallback));
 }
+
+// The /live page, its 60s sidebar poll (/api/live) and the homepage check all
+// call this per visitor. The poller only writes every ~30-60s, so a 15s shared
+// cache serves the same data while taking Mongo off the per-request path.
+export const getLiveMatches = unstable_cache(loadLiveMatches, ["live-matches-v1"], { revalidate: 15 });
 
 export async function getLiveMatch(fixtureId: number): Promise<LiveMatch | null> {
   const col = await collection();
