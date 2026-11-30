@@ -10,6 +10,7 @@
  */
 
 import { MongoClient, type Db } from "mongodb";
+import { unstable_cache } from "next/cache";
 import type { Article, ArticleDetail, EvOutcome, EvSignal, Fixture, League, LeagueStats, Prediction, Result, SettledEvSignal, TrackRecordRow, UpcomingFixtureWithSignal } from "./types";
 import { resolveCtaAffiliates, getAffiliateList, pickRandomAffiliate, type CtaAffiliate } from "./affiliates";
 import { LEAGUE_CODES } from "./leagues";
@@ -212,17 +213,24 @@ export async function getTrackRecord(): Promise<TrackRecordRow[]> {
 
 // ---------------------------------------------------------------- stats
 
-export async function getStats(): Promise<LeagueStats[]> {
+// Accuracy over every settled prediction — only changes when matches settle,
+// so a 5-minute cache is plenty and keeps this $lookup off the per-visit path.
+export const getStats = unstable_cache(loadStats, ["league-stats-v1"], { revalidate: 300 });
+
+async function loadStats(): Promise<LeagueStats[]> {
   const d = await db();
   const nowIso = new Date().toISOString();
 
   const pipeline = [
     { $match: { modelCorrect: { $in: [true, false] } } },
+    { $project: { matchId: 1, modelCorrect: 1 } },
     {
       $lookup: {
         from: "matches",
         localField: "matchId",
         foreignField: "_id",
+        // Only the two fields used below — not the whole match document.
+        pipeline: [{ $project: { league: 1, kickoffUtc: 1 } }],
         as: "match",
       },
     },
@@ -305,11 +313,20 @@ async function attachFixtureInfo(d: Db, matchIds: string[]): Promise<Map<string,
   const uniqueIds = [...new Set(matchIds)];
   if (uniqueIds.length === 0) return new Map();
 
-  const matches = await d.collection("matches").find({ _id: { $in: uniqueIds as any[] } }).toArray();
+  const matches = await d
+    .collection("matches")
+    .find(
+      { _id: { $in: uniqueIds as any[] } },
+      { projection: { homeTeamId: 1, awayTeamId: 1, kickoffUtc: 1, status: 1, season: 1, round: 1 } },
+    )
+    .toArray();
   const matchById = new Map(matches.map((m) => [String(m._id), m]));
 
   const teamIds = [...new Set(matches.flatMap((m) => [m.homeTeamId, m.awayTeamId]))];
-  const teamDocs = await d.collection("teams").find({ _id: { $in: teamIds as any[] } }).toArray();
+  const teamDocs = await d
+    .collection("teams")
+    .find({ _id: { $in: teamIds as any[] } }, { projection: { name: 1, "aliases.apiFootball": 1 } })
+    .toArray();
   const teamName = new Map(teamDocs.map((t) => [String(t._id), String(t.name)]));
   const teamApiFootballId = new Map(teamDocs.map((t) => [String(t._id), (t.aliases?.apiFootball as number | undefined) ?? null]));
 
@@ -354,29 +371,48 @@ async function attachFixtureInfo(d: Db, matchIds: string[]): Promise<Map<string,
  * was happening to Premier League signals once European leagues (with
  * their own, sometimes larger, edges) were added.
  */
-export async function getEvSignals(): Promise<EvSignal[]> {
+async function loadEvSignals(): Promise<EvSignal[]> {
   const d = await db();
 
-  const candidates = await d
+  // Only the distinct match ids are needed here, not the full candidate docs.
+  const candidateIds = (await d
     .collection("ev_signals")
-    .find({ settledResult: null, ev: { $gte: MIN_EV } })
-    .sort({ ev: -1 })
-    .toArray();
-  const matchIds: string[] = [];
-  for (const c of candidates) {
-    const mid = String(c.matchId);
-    if (!matchIds.includes(mid)) matchIds.push(mid);
-  }
+    .distinct("matchId", { settledResult: null, ev: { $gte: MIN_EV } }))
+    .map(String);
+  if (candidateIds.length === 0) return [];
+
+  // Narrow to matches that are still upcoming BEFORE the heavy queries below.
+  // Unsettled ev_signals rows for past matches (settlement lag) otherwise
+  // pull every one of their signals and odds snapshots on every request,
+  // only to be discarded by the status/kickoff guard further down.
+  const nowIso = new Date().toISOString();
+  const matchIds = (await d
+    .collection("matches")
+    .find(
+      { _id: { $in: candidateIds as any[] }, status: "SCHEDULED", kickoffUtc: { $gt: nowIso } },
+      { projection: { _id: 1 } },
+    )
+    .toArray())
+    .map((m) => String(m._id));
   if (matchIds.length === 0) return [];
 
   const [allSignals, preds, info, snaps] = await Promise.all([
-    d.collection("ev_signals").find({ matchId: { $in: matchIds as any[] } }).toArray(),
-    d.collection("predictions").find({ matchId: { $in: matchIds as any[] } }).toArray(),
+    d.collection("ev_signals").find(
+      { matchId: { $in: matchIds as any[] } },
+      { projection: { matchId: 1, selection: 1, ev: 1, league: 1, createdAt: 1, modelProb: 1, marketProb: 1, bestPrice: 1, bestBookmaker: 1 } },
+    ).toArray(),
+    d.collection("predictions").find(
+      { matchId: { $in: matchIds as any[] } },
+      { projection: { matchId: 1, pick: 1, probs: 1 } },
+    ).toArray(),
     attachFixtureInfo(d, matchIds),
     // Live odds snapshots — the same source the Compare-books drawer reads —
     // so the "Back" CTAs never show a price/bookmaker that's gone stale
     // relative to what's in the drawer underneath them.
-    d.collection("odds_snapshots").find({ matchId: { $in: matchIds as any[] } }).toArray(),
+    d.collection("odds_snapshots").find(
+      { matchId: { $in: matchIds as any[] } },
+      { projection: { matchId: 1, bookmaker: 1, prices: 1 } },
+    ).toArray(),
   ]);
 
   const predByMatch = new Map(preds.map((p) => [String(p.matchId), p]));
@@ -506,6 +542,19 @@ export async function getEvSignals(): Promise<EvSignal[]> {
     if (a.kickoff_utc !== b.kickoff_utc) return a.kickoff_utc < b.kickoff_utc ? -1 : 1;
     return b.bestValue.ev - a.bestValue.ev; // same kickoff — higher edge first
   });
+}
+
+// Homepage and /insights are force-dynamic, so without this every visit ran
+// the full signals build against Mongo. Cached for 60s (stale-while-revalidate
+// on Vercel, so visitors get the cached copy while it refreshes).
+const getEvSignalsCached = unstable_cache(loadEvSignals, ["ev-signals-v1"], { revalidate: 60 });
+
+export async function getEvSignals(): Promise<EvSignal[]> {
+  const rows = await getEvSignalsCached();
+  // Re-apply the kickoff guard on every request so a match that kicks off
+  // inside the cache window drops off immediately rather than up to 60s late.
+  const nowIso = new Date().toISOString();
+  return rows.filter((r) => r.kickoff_utc > nowIso);
 }
 
 // ---------------------------------------------------------------- live matches
