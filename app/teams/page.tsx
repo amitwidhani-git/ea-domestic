@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { MongoClient, type Db } from "mongodb";
+import { unstable_cache } from "next/cache";
 import BetanoPromo from "@/components/BetanoPromo";
 import BetMazePromo from "@/components/BetMazePromo";
 import LivescorebetPromo from "@/components/LivescorebetPromo";
@@ -93,12 +94,22 @@ async function db(): Promise<Db> {
 // their own domestic league.
 const DOMESTIC_LEAGUES: League[] = (Object.keys(LEAGUES) as League[]).filter((code) => !LEAGUES[code].isCup);
 
+// Team lists and European badges change at most a few times a season — cache
+// both for an hour (shared across instances) instead of rebuilding per visit.
+const loadTeamDocs = unstable_cache(
+  async (): Promise<TeamDoc[]> =>
+    (await db())
+      .collection<TeamDoc>("teams")
+      // Only the fields LeagueSection renders.
+      .find({ league: { $in: DOMESTIC_LEAGUES } }, { projection: { league: 1, name: 1, "aliases.apiFootball": 1, elo: 1, nlTier: 1 } })
+      .sort({ name: 1 })
+      .toArray(),
+  ["teams-list-v1"],
+  { revalidate: 3600 },
+);
+
 async function getTeams(): Promise<Map<League, TeamDoc[]>> {
-  const teams = await (await db())
-    .collection<TeamDoc>("teams")
-    .find({ league: { $in: DOMESTIC_LEAGUES } })
-    .sort({ name: 1 })
-    .toArray();
+  const teams = await loadTeamDocs();
 
   const grouped = new Map<League, TeamDoc[]>();
   for (const league of DOMESTIC_LEAGUES) grouped.set(league, []);
@@ -118,7 +129,9 @@ async function getTeams(): Promise<Map<League, TeamDoc[]>> {
  * Scoped to each competition's own latest season so a team that played
  * Champions League three years ago doesn't carry the badge forever.
  */
-async function getEuroBadges(): Promise<Record<string, League[]>> {
+const getEuroBadges = unstable_cache(loadEuroBadges, ["teams-euro-badges-v1"], { revalidate: 3600 });
+
+async function loadEuroBadges(): Promise<Record<string, League[]>> {
   const d = await db();
   const badges = new Map<string, Set<League>>();
 
