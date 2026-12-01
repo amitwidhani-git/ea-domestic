@@ -5,6 +5,7 @@
  * degrade to null/[] (a query on a missing collection returns nothing).
  */
 import { MongoClient, type Db } from "mongodb";
+import { cache } from "react";
 import { normalizeMeeting, computeH2H } from "./h2h";
 import { deriveInjurySeverity } from "./injuries";
 import { mapMatchEvent, type MatchEvent, type RawMatchEvent } from "./matchEvents";
@@ -164,12 +165,16 @@ function mapTeam(id: string, t: Doc | undefined, att: number | null, deff: numbe
 async function getTeamForm(d: Db, teamId: string, beforeDate: string, limit = 5): Promise<Doc[]> {
   return d
     .collection("matches")
-    .find({
-      $or: [{ homeTeamId: teamId }, { awayTeamId: teamId }],
-      status: "FINISHED",
-      "score.home": { $ne: null },
-      kickoffUtc: { $lt: beforeDate },
-    })
+    .find(
+      {
+        $or: [{ homeTeamId: teamId }, { awayTeamId: teamId }],
+        status: "FINISHED",
+        "score.home": { $ne: null },
+        kickoffUtc: { $lt: beforeDate },
+      },
+      // mapForm() only reads these.
+      { projection: { homeTeamId: 1, awayTeamId: 1, score: 1 } },
+    )
     .sort({ kickoffUtc: -1 })
     .limit(limit)
     .toArray();
@@ -230,7 +235,11 @@ const mapNews = (a: Doc): MatchNews => ({
   title: a.title ?? null, url: a.url ?? null, published_at: toIso(a.publishedAt), source: a.source ?? null, summary: a.summary ?? null,
 });
 
-export async function getMatchDetail(matchId: string): Promise<MatchDetail | null> {
+// The match page calls this from both generateMetadata() and the page body;
+// React's cache() dedupes those into one run (~15 queries) per request.
+export const getMatchDetail = cache(loadMatchDetail);
+
+async function loadMatchDetail(matchId: string): Promise<MatchDetail | null> {
   const d = await db();
   if (!d) return null;
 

@@ -76,32 +76,37 @@ export interface FixtureWithPrediction {
  * Upcoming fixtures joined to their frozen predictions (null until frozen), soonest first.
  * "Upcoming" = SCHEDULED or LIVE, kickoff in the next 45 days.
  */
-export async function getFixtures(): Promise<FixtureWithPrediction[]> {
+// Every upcoming fixture across all leagues for 45 days. Match pages (related
+// fixtures) and league hubs call this per request, and it was uncached — the
+// main cost behind ~6s match/league page loads. Shared 60s cache.
+export const getFixtures = unstable_cache(loadFixtures, ["fixtures-v1"], { revalidate: 60 });
+
+async function loadFixtures(): Promise<FixtureWithPrediction[]> {
   const d = await db();
   const now = new Date().toISOString();
   const horizon = new Date(Date.now() + 45 * 86400_000).toISOString();
 
   const matches = await d
     .collection("matches")
-    .find({
-      status: { $in: ["SCHEDULED", "LIVE"] },
-      kickoffUtc: { $gte: now, $lte: horizon },
-    })
+    .find(
+      { status: { $in: ["SCHEDULED", "LIVE"] }, kickoffUtc: { $gte: now, $lte: horizon } },
+      { projection: { league: 1, season: 1, kickoffUtc: 1, homeTeamId: 1, awayTeamId: 1, round: 1 } },
+    )
     .sort({ kickoffUtc: 1 })
     .toArray();
 
   if (matches.length === 0) return [];
 
   const matchIds = matches.map((m) => m._id);
-  const preds = await d
-    .collection("predictions")
-    .find({ matchId: { $in: matchIds as any[] } })
-    .toArray();
-  const predByMatch = new Map(preds.map((p) => [String(p.matchId), p]));
-
-  // Look up team display names once
   const teamIds = [...new Set(matches.flatMap((m) => [m.homeTeamId, m.awayTeamId]))];
-  const teamDocs = await d.collection("teams").find({ _id: { $in: teamIds as any[] } }).toArray();
+  const [preds, teamDocs] = await Promise.all([
+    d.collection("predictions").find(
+      { matchId: { $in: matchIds as any[] } },
+      { projection: { matchId: 1, modelVersion: 1, probs: 1, pick: 1, frozenAt: 1, hash: 1, modelCorrect: 1 } },
+    ).toArray(),
+    d.collection("teams").find({ _id: { $in: teamIds as any[] } }, { projection: { name: 1 } }).toArray(),
+  ]);
+  const predByMatch = new Map(preds.map((p) => [String(p.matchId), p]));
   const teamName = new Map(teamDocs.map((t) => [String(t._id), String(t.name)]));
 
   return matches.map((m) => {
