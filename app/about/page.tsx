@@ -26,6 +26,7 @@ const jsonLd = {
     sameAs: [
       "https://www.instagram.com/edgeanalysts",
       "https://x.com/EdgeAnalysts",
+      "https://www.linkedin.com/company/edge-analysts",
     ],
     contactPoint: {
       "@type": "ContactPoint",

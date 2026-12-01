@@ -56,7 +56,7 @@ function promoSequence<T>(pool: readonly T[], count: number): T[] {
 }
 
 export const metadata = {
-  title: "Teams — EdgeAnalysts",
+  title: "Teams",
   description: "Every club we track with model ratings, squad news and upcoming fixtures.",
 };
 

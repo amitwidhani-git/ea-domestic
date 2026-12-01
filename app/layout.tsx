@@ -33,6 +33,51 @@ export const metadata: Metadata = {
 // Applies the saved theme before first paint to avoid a light/dark flash.
 const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('ea-theme');if(t==='dark'||t==='light'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();`;
 
+// Sitewide structured data: who runs the site (Organization), the site itself
+// (WebSite, for the site name in results) and EdgeIQ as Edge Analysts' model,
+// which keeps it distinct from other companies using the EdgeIQ name.
+const SITE = "https://www.edgeanalysts.com";
+const SITE_SCHEMA = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE}/#organization`,
+      name: "Edge Analysts",
+      legalName: "Edge Analysts Ltd",
+      url: SITE,
+      logo: `${SITE}/apple-icon`,
+      description:
+        "Edge Analysts is a UK football intelligence platform built around EdgeIQ, a proprietary AI-assisted prediction model. Every prediction is logged and timestamped before kick-off, creating a permanent, publicly checkable track record.",
+      identifier: { "@type": "PropertyValue", propertyID: "Companies House", value: "17294865" },
+      email: "contactus@edgeanalysts.com",
+      sameAs: [
+        "https://www.instagram.com/edgeanalysts",
+        "https://x.com/EdgeAnalysts",
+        "https://www.linkedin.com/company/edge-analysts",
+      ],
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE}/#website`,
+      name: "Edge Analysts",
+      url: SITE,
+      inLanguage: "en-GB",
+      publisher: { "@id": `${SITE}/#organization` },
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": `${SITE}/#edgeiq`,
+      name: "EdgeIQ",
+      description: "EdgeIQ, Edge Analysts' football prediction model.",
+      applicationCategory: "SportsApplication",
+      operatingSystem: "Web",
+      url: `${SITE}/about#what-is-edgeiq`,
+      creator: { "@id": `${SITE}/#organization` },
+    },
+  ],
+};
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en-GB" data-theme="dark" suppressHydrationWarning>
@@ -41,6 +86,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(SITE_SCHEMA) }} />
       </head>
       <body className="min-h-screen bg-bg antialiased">
 

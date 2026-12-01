@@ -21,7 +21,7 @@ import { getAffiliateList, isLive } from "@/lib/affiliates";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Free Bet & Betting Offers — EdgeAnalysts",
+  title: "Free Bet & Betting Offers",
   description: "Compare UK free bet and sign-up offers from trusted betting partners, ranked market leaders first and updated alongside our EdgeIQ predictions.",
 };
 
