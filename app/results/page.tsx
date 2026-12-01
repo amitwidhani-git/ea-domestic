@@ -5,7 +5,7 @@ import { getResults } from "@/lib/results";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Results — EdgeAnalysts",
+  title: "Results",
   description: "Settled football predictions with verified outcomes, scores and value signal results.",
 };
 

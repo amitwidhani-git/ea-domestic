@@ -11,6 +11,8 @@ import Bet247Promo from "@/components/Bet247Promo";
 import type { League } from "@/lib/types";
 import { deriveInjurySeverity, type InjurySeverity } from "@/lib/injuries";
 import { decodeParam } from "@/lib/decodeParam";
+import { cache } from "react";
+import { seoTeamName, pct, ukDay } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -229,11 +231,41 @@ function formatSourceLabel(source: string): string {
 
 const PICK_LABEL = { home: "Home win", draw: "Draw", away: "Away win" } as const;
 
+// Shared by generateMetadata and the page so each request queries once.
+const getTeamOnce = cache(getTeam);
+const getUpcomingOnce = cache(getUpcomingFixtures);
+
+// SEO: "[Team] Prediction & Next Match Forecast" (layout adds " | Edge Analysts"),
+// a description built from the next fixture and its EdgeIQ probability, and a canonical.
 export async function generateMetadata({ params }: { params: Promise<{ teamId: string }> }): Promise<Metadata> {
   const { teamId } = await params;
-  const team = await getTeam(decodeParam(teamId));
+  const team = await getTeamOnce(decodeParam(teamId));
   if (!team) return {};
-  return { title: `${team.name} — EdgeAnalysts` };
+  const name = seoTeamName({ id: team._id, name: team.name });
+  const title = `${name} Prediction & Next Match Forecast`;
+
+  let description = `${name} predictions from EdgeIQ: model ratings, form, injuries and upcoming fixtures, every pick logged before kick-off.`;
+  const next = (await getUpcomingOnce(team._id))[0];
+  if (next) {
+    const isHome = next.match.homeTeamId === team._id;
+    const opponent = isHome
+      ? seoTeamName({ id: next.match.awayTeamId, name: next.awayName })
+      : seoTeamName({ id: next.match.homeTeamId, name: next.homeName });
+    const p = next.prediction?.probs;
+    const win = p ? (isHome ? p.home : p.away) : null;
+    description =
+      `${name}'s next match: ${isHome ? "vs" : "at"} ${opponent}, ${ukDay(next.match.kickoffUtc)}.` +
+      (win != null ? ` EdgeIQ gives ${name} ${pct(win)}% to win.` : "") +
+      " Form, injuries and model ratings, logged before kick-off.";
+  }
+
+  return {
+    title,
+    description,
+    alternates: { canonical: `/teams/${team._id}` },
+    openGraph: { title: `${title} | Edge Analysts`, description },
+    twitter: { card: "summary_large_image", title: `${title} | Edge Analysts`, description },
+  };
 }
 
 function RatingCard({ label, value }: { label: string; value: number | null }) {
@@ -250,12 +282,12 @@ function RatingCard({ label, value }: { label: string; value: number | null }) {
 export default async function TeamDetailPage({ params }: { params: Promise<{ teamId: string }> }) {
   const { teamId: rawTeamId } = await params;
   const teamId = decodeParam(rawTeamId);
-  const team = await getTeam(teamId);
+  const team = await getTeamOnce(teamId);
   if (!team) notFound();
 
   const [news, fixtures, ratings, injuries] = await Promise.all([
     getClubNews(teamId),
-    getUpcomingFixtures(teamId),
+    getUpcomingOnce(teamId),
     getModelRatings(teamId),
     getInjuries(teamId),
   ]);
@@ -274,7 +306,7 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
       <div className="flex items-center gap-4">
         <ClubCrest apiFootballId={team.aliases?.apiFootball ?? null} clubName={team.name} size={64} />
         <div>
-          <h1 className="font-display text-4xl tracking-wide sm:text-5xl">{team.name}</h1>
+          <h1 className="font-display text-[clamp(1.75rem,4.2vw,2.125rem)] font-semibold leading-[1.12] tracking-[-0.025em]">{team.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <LeagueBadge league={team.league} />
             <span className="font-data text-xs text-muted">2026-27</span>
@@ -289,7 +321,7 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
 
       {/* ── MODEL RATINGS ────────────────────────────────────────── */}
       <section>
-        <h2 className="font-display text-2xl tracking-wide">Model Intelligence</h2>
+        <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Model Intelligence</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-3">
           <RatingCard label="Attack" value={ratings.att} />
           <RatingCard label="Defence" value={ratings.deff} />
@@ -304,9 +336,9 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
 
       {/* ── NEXT FIXTURES ────────────────────────────────────────── */}
       <section>
-        <h2 className="font-display text-2xl tracking-wide">Next Fixtures</h2>
+        <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Next Fixtures</h2>
         {fixtures.length === 0 ? (
-          <p className="mt-4 font-data text-sm text-muted">No upcoming fixtures scheduled.</p>
+          <p className="mt-4 font-body text-[13px] text-muted">No upcoming fixtures scheduled.</p>
         ) : (
           <div className="mt-4 divide-y divide-line/60 border border-line">
             {fixtures.map(({ match, prediction, homeName, awayName }) => (
@@ -318,7 +350,7 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
                   <LeagueBadge league={match.league} />
                   <div>
                     <p className="font-data text-[10px] text-muted">{kickoffLabel(match.kickoffUtc)}</p>
-                    <p className="font-display text-lg tracking-wide">
+                    <p className="font-body text-[13px] font-semibold">
                       {homeName} <span className="text-muted">v</span> {awayName}
                     </p>
                   </div>
@@ -340,9 +372,9 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
 
       {/* ── SQUAD ABSENCES ───────────────────────────────────────── */}
       <section>
-        <h2 className="font-display text-2xl tracking-wide">Squad Absences</h2>
+        <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Squad Absences</h2>
         {injuries.length === 0 ? (
-          <p className="mt-4 font-data text-sm text-muted">No injury data available for this club.</p>
+          <p className="mt-4 font-body text-[13px] text-muted">No injury data available for this club.</p>
         ) : (
           <>
             <div className="mt-4 divide-y divide-line/60 border border-line">
@@ -355,7 +387,7 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
                     >
                       {SEVERITY_BADGE[severity].label}
                     </span>
-                    <p className="font-data text-sm text-ink">
+                    <p className="font-body text-[13px] text-ink">
                       {inj.playerName}
                       {inj.position && <><span className="text-muted"> · </span>{inj.position}</>}
                       {inj.injuryType && inj.injuryType.toLowerCase() !== "unknown" && <><span className="text-muted"> · </span>{inj.injuryType}</>}
@@ -378,9 +410,9 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
 
       {/* ── LATEST NEWS ──────────────────────────────────────────── */}
       <section>
-        <h2 className="font-display text-2xl tracking-wide">Latest News</h2>
+        <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Latest News</h2>
         {news.length === 0 ? (
-          <p className="mt-4 font-data text-sm text-muted">No recent news available for this team.</p>
+          <p className="mt-4 font-body text-[13px] text-muted">No recent news available for this team.</p>
         ) : (
           <>
             <div className="mt-4 divide-y divide-line/60 border border-line">
@@ -404,7 +436,7 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
               ))}
             </div>
             <p className="mt-3 font-data text-[10px] leading-relaxed text-muted">
-              News sourced via Google News. EdgeAnalysts is not responsible for third-party content.
+              News sourced via Google News. Edge Analysts is not responsible for third-party content.
               Links open external sites.
             </p>
           </>

@@ -17,7 +17,7 @@ const LEAGUE_ORDER = LEAGUE_CODES;
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Edge Analysts: Football Predictions & Odds Intelligence Platform",
+  title: "Football Predictions & Odds Intelligence | Edge Analysts",
   description: "Edge Analysts: football predictions & odds intelligence powered by EdgeIQ. Transparent and auditable with every prediction logged before kick-off.",
 };
 

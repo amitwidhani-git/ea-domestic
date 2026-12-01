@@ -56,7 +56,7 @@ function promoSequence<T>(pool: readonly T[], count: number): T[] {
 }
 
 export const metadata = {
-  title: "Teams — EdgeAnalysts",
+  title: "Teams",
   description: "Every club we track with model ratings, squad news and upcoming fixtures.",
 };
 
@@ -184,7 +184,7 @@ export default async function TeamsPage() {
                   const ordinal = leagueOrder.indexOf(league);
                   const StripPromo = ordinal >= 1 ? promoRotation[ordinal - 1] : null;
                   return (
-                    <LeagueSection key={league} league={league} teams={teams} euroBadges={euroBadges} stripPromo={StripPromo} />
+                    <LeagueSection key={league} league={league} teams={teams} euroBadges={euroBadges} stripPromo={StripPromo && <StripPromo />} />
                   );
                 })}
               </CountryBlock>

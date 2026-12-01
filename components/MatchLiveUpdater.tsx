@@ -13,6 +13,7 @@ import { MatchFaq, RelatedFixturesPanel, type RelatedFixtures } from "@/componen
 import { marketFromBest, type Outcome } from "@/lib/bestPrice";
 import { MIN_EV, deVig, shortCode } from "@/lib/marketDisplay";
 import { trackSectionJump, trackSectionView } from "@/lib/gtag";
+import { leagueHubPathFor } from "@/lib/leagues";
 import type { LiveMatch } from "@/lib/liveFixtures";
 import type { MatchDetail, MatchEvent, MatchInjury, MatchNews, LineupPlayer, LineupTeam } from "@/lib/matchDetail";
 import { mapMatchEvent, formatMinute, eventIcon, type RawMatchEvent } from "@/lib/matchEvents";
@@ -416,7 +417,7 @@ export default function MatchLiveUpdater({
             </div>
           </div>
           <p className="mt-3 text-center font-body text-xs text-muted">
-            {fixture.league} · {fmtKickoff(fixture.kickoffUtc)}{fixture.venue ? ` · ${fixture.venue}` : ""}{fixture.referee ? ` · Ref: ${fixture.referee}` : ""}
+            {leagueHubPathFor(fixture.league) ? <Link href={leagueHubPathFor(fixture.league)!} className="hover:text-ink hover:underline underline-offset-2">{fixture.league}</Link> : fixture.league} · {fmtKickoff(fixture.kickoffUtc)}{fixture.venue ? ` · ${fixture.venue}` : ""}{fixture.referee ? ` · Ref: ${fixture.referee}` : ""}
           </p>
         </div>
         {(latest || phase === "LIVE" || (phase !== "PRE" && data.stats)) && (

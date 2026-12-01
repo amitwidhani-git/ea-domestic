@@ -31,7 +31,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
   const canonical = tab === "record" ? "/track-record" : tab === "games" && page > 1 ? `/track-record?tab=games&page=${page}` : `/track-record?tab=${tab}`;
   const label = TABS.find((t) => t.key === tab)!.label;
   return {
-    title: tab === "record" ? "Track Record | Edge Analysts" : `Track Record: ${label} | Edge Analysts`,
+    title: tab === "record" ? "Track Record" : `Track Record: ${label}`,
     description: DESCRIPTION,
     alternates: { canonical },
   };
@@ -53,7 +53,7 @@ export default async function TrackRecordPage({ searchParams }: { searchParams: 
   const report = snap ? buildReport(snap, live, stats, market) : null;
   const gameLeagues = report ? report.competitions.filter((c) => c.n > 0).map(({ code, name }) => ({ code, name })) : [];
 
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? "https://edgeanalysts.com";
+  const site = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.edgeanalysts.com";
   const jsonLd = report && {
     "@context": "https://schema.org",
     "@type": "Dataset",
