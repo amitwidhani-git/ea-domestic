@@ -53,6 +53,9 @@ export interface EvSignal {
   sameAsModel: boolean;
   /** All three outcomes (model %, market %, best affiliate-first price), for the card's 3-row table. */
   outcomes: Record<"home" | "draw" | "away", EvOutcome>;
+  /** false for odds-only rows in the full odds feed (no selection clears the value
+   *  bar); the card then hides the Value Signal pill and highlight. Absent = true. */
+  hasValue?: boolean;
 }
 export interface SettledEvSignal {
   match_id: string; league: League; selection: "home" | "draw" | "away";

@@ -3,20 +3,20 @@ import LivescorebetPromo from "@/components/LivescorebetPromo";
 import VirginBetPromo from "@/components/VirginBetPromo";
 import InsightsFixtures from "@/components/InsightsFixtures";
 import SettledSignalsSection from "@/components/SettledSignalsSection";
-import { getArticles, getEvSignals, getSettledEvSignals } from "@/lib/data";
+import { getArticles, getEvSignals, getKickedOffTodayCount, getOddsFeed, getSettledEvSignals } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
 export default async function InsightsPage() {
-  const [signals, settled, articles] = await Promise.all([
-    getEvSignals(), getSettledEvSignals(), getArticles(),
+  const [signals, feed, kickedOffToday, settled, articles] = await Promise.all([
+    getEvSignals(), getOddsFeed(), getKickedOffTodayCount(), getSettledEvSignals(), getArticles(),
   ]);
 
   return (
     <div className="space-y-10 sm:space-y-12">
       <LivescorebetPromo />
 
-      <InsightsFixtures signals={signals} />
+      <InsightsFixtures signals={signals} feed={feed} kickedOffToday={kickedOffToday} />
 
       <SettledSignalsSection settled={settled} />
 

@@ -147,7 +147,7 @@ function OutcomeTable({ signal, oddsFmt }: { signal: EvSignal; oddsFmt: OddsForm
               <td className="py-1.5 text-right font-data text-[13.5px] font-semibold text-[var(--ea-model)]">{pct(o.model_prob)}</td>
               <td className="py-1.5 text-right font-data text-[13.5px] text-[var(--ea-market)]">{pct(o.market_prob)}</td>
               <td className="py-1.5 pl-2 text-right">
-                <OddsCell signal={signal} outcome={o} oddsFmt={oddsFmt} highlight={sel === signal.bestValue.selection} />
+                <OddsCell signal={signal} outcome={o} oddsFmt={oddsFmt} highlight={signal.hasValue !== false && sel === signal.bestValue.selection} />
               </td>
             </tr>
           );
@@ -160,6 +160,19 @@ function OutcomeTable({ signal, oddsFmt }: { signal: EvSignal; oddsFmt: OddsForm
 // Value Signal: the single outcome with the highest EV (bestValue already
 // clears MIN_EV on the server), shown as model minus market in pp.
 function ValueSignalPill({ signal, refined = false }: { signal: EvSignal; refined?: boolean }) {
+  // Odds-only row: label it so the card doesn't look like a value card with its
+  // badge missing. Uses the market colour (the same blue as the Market % column),
+  // since the point is that EdgeIQ agrees with the market, with the reason on hover.
+  if (signal.hasValue === false) {
+    return (
+      <span
+        title="EdgeIQ and the bookmakers broadly agree on this game, so there is no value signal. Odds and probabilities are shown for reference."
+        className={`inline-flex cursor-help items-center gap-1.5 rounded-full bg-[var(--ea-market)]/10 px-2.5 py-1 font-data text-xs ${refined ? "font-medium" : "font-semibold"} text-[var(--ea-market)]`}
+      >
+        No edge: in line with market
+      </span>
+    );
+  }
   const o = signal.outcomes[signal.bestValue.selection];
   const gap = (o.model_prob - o.market_prob) * 100;
   if (!(Math.round(gap) > 0)) return null;
@@ -209,7 +222,7 @@ function FeedOutcomes({ signal, oddsFmt }: { signal: EvSignal; oddsFmt: OddsForm
             </span>
             <span className={`${cell} ${ROW[i]} ${rule(i)} col-start-4`}>
               <span className="sr-only">Best odds {name}: </span>
-              <OddsCell signal={signal} outcome={o} oddsFmt={oddsFmt} highlight={sel === signal.bestValue.selection} refined />
+              <OddsCell signal={signal} outcome={o} oddsFmt={oddsFmt} highlight={signal.hasValue !== false && sel === signal.bestValue.selection} refined />
             </span>
           </Fragment>
         );
@@ -356,7 +369,7 @@ export default function ValueSignalCard({
             <Row k="Market probability" v={`${(signal.model.market_prob * 100).toFixed(1)}%`} />
             <Row k="Best price" v={`${showPrice(signal.model.best_price, oddsFmt)} · ${fmtBook(signal.model.best_bookmaker)}`} />
           </div>
-          {!signal.sameAsModel && (
+          {!signal.sameAsModel && signal.hasValue !== false && (
             <div className={`flex flex-col gap-2 ${flat ? "" : "border-t border-line/60 pt-2"}`}>
               <p className="font-data text-[10px] font-bold uppercase tracking-wider text-muted">Best value</p>
               <Row k="Model probability" v={`${(signal.bestValue.model_prob * 100).toFixed(1)}%`} />
