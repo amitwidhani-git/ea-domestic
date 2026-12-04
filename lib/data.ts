@@ -493,7 +493,7 @@ async function buildSignalRows(d: Db, matchIds: string[], includeNonValue: boole
   // Odds-only row: prediction + live bookmaker prices, no stored value signal.
   // EV per outcome = model probability x best price - 1, computed here so the
   // card's best-price column and audit rows still have numbers to show.
-  function oddsOnlyRow(mid: string, pred: { pick?: unknown; probs?: unknown }): EvSignal | null {
+  function oddsOnlyRow(mid: string, pred: Record<string, unknown>): EvSignal | null {
     const f = info.get(mid);
     if (!f || f.status !== "SCHEDULED" || !f.kickoffUtc || f.kickoffUtc <= new Date().toISOString()) return null;
     const probs = (pred.probs ?? {}) as Record<string, number>;
