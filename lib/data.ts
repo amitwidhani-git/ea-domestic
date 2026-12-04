@@ -310,6 +310,7 @@ interface FixtureInfo {
   homeTeam: string; awayTeam: string; homeTeamId: string; awayTeamId: string; kickoffUtc: string;
   homeApiFootballId: number | null; awayApiFootballId: number | null; status: string; season: string;
   round: string | null;
+  league: string;
 }
 
 // Shared by getEvSignals/getSettledEvSignals — resolves matchId -> display
@@ -322,7 +323,7 @@ async function attachFixtureInfo(d: Db, matchIds: string[]): Promise<Map<string,
     .collection("matches")
     .find(
       { _id: { $in: uniqueIds as any[] } },
-      { projection: { homeTeamId: 1, awayTeamId: 1, kickoffUtc: 1, status: 1, season: 1, round: 1 } },
+      { projection: { homeTeamId: 1, awayTeamId: 1, kickoffUtc: 1, status: 1, season: 1, round: 1, league: 1 } },
     )
     .toArray();
   const matchById = new Map(matches.map((m) => [String(m._id), m]));
@@ -349,6 +350,7 @@ async function attachFixtureInfo(d: Db, matchIds: string[]): Promise<Map<string,
       status: m ? (m.status as string) : "",
       season: m ? (m.season as string) : "",
       round: m ? ((m.round as string | undefined) ?? null) : null,
+      league: m ? String(m.league ?? "") : "",
     });
   }
   return out;
@@ -401,6 +403,13 @@ async function loadEvSignals(): Promise<EvSignal[]> {
     .map((m) => String(m._id));
   if (matchIds.length === 0) return [];
 
+  return buildSignalRows(d, matchIds, false);
+}
+
+// Builds the card rows for a set of upcoming match ids. With includeNonValue,
+// matches that have a prediction and bookmaker prices but no stored ev_signals
+// docs become odds-only rows (hasValue: false) instead of being skipped.
+async function buildSignalRows(d: Db, matchIds: string[], includeNonValue: boolean): Promise<EvSignal[]> {
   const [allSignals, preds, info, snaps] = await Promise.all([
     d.collection("ev_signals").find(
       { matchId: { $in: matchIds as any[] } },
@@ -481,11 +490,53 @@ async function loadEvSignals(): Promise<EvSignal[]> {
     return { selection, model_prob: fallback.modelProb, market_prob: marketProb, ev: fallback.ev, best_price: bestPrice, best_bookmaker: bestBookmaker, cta };
   }
 
+  // Odds-only row: prediction + live bookmaker prices, no stored value signal.
+  // EV per outcome = model probability x best price - 1, computed here so the
+  // card's best-price column and audit rows still have numbers to show.
+  function oddsOnlyRow(mid: string, pred: { pick?: unknown; probs?: unknown }): EvSignal | null {
+    const f = info.get(mid);
+    if (!f || f.status !== "SCHEDULED" || !f.kickoffUtc || f.kickoffUtc <= new Date().toISOString()) return null;
+    const probs = (pred.probs ?? {}) as Record<string, number>;
+    const sels = ["home", "draw", "away"] as const;
+    const outcomes = Object.fromEntries(sels.map((sel) => {
+      const o = resolveOutcome(mid, sel, { modelProb: probs[sel] ?? 0, marketProb: 0, ev: 0, bestPrice: 0, bestBookmaker: "" });
+      return [sel, { ...o, ev: o.best_price > 0 ? o.model_prob * o.best_price - 1 : 0 }];
+    })) as EvSignal["outcomes"];
+    if (!sels.some((sel) => outcomes[sel].best_price > 0)) return null; // no prices yet
+    const pick = (pred.pick as EvOutcome["selection"] | undefined) ?? "home";
+    const best = sels.reduce((a, b) => (outcomes[b].ev > outcomes[a].ev ? b : a));
+    return {
+      match_id: mid,
+      league: f.league as League,
+      season: f.season,
+      round: f.round,
+      created_at: new Date().toISOString(),
+      home_team: f.homeTeam,
+      away_team: f.awayTeam,
+      home_team_id: f.homeTeamId,
+      away_team_id: f.awayTeamId,
+      home_api_football_id: f.homeApiFootballId,
+      away_api_football_id: f.awayApiFootballId,
+      kickoff_utc: f.kickoffUtc,
+      model: outcomes[pick],
+      bestValue: outcomes[best],
+      sameAsModel: pick === best,
+      outcomes,
+      hasValue: false,
+    };
+  }
+
   const rows: EvSignal[] = [];
   for (const mid of matchIds) {
     const docs = signalsByMatch.get(mid) ?? [];
     const pred = predByMatch.get(mid);
-    if (!pred || docs.length === 0) continue; // can't show "model recommends" without a prediction
+    if (!pred) continue; // can't show "model recommends" without a prediction
+    if (docs.length === 0) {
+      if (!includeNonValue) continue;
+      const row = oddsOnlyRow(mid, pred);
+      if (row) rows.push(row);
+      continue;
+    }
 
     const pick = pred.pick as "home" | "draw" | "away";
     const bestValueDoc = docs.reduce((a, b) => ((b.ev as number) > (a.ev as number) ? b : a));
@@ -528,6 +579,7 @@ async function loadEvSignals(): Promise<EvSignal[]> {
         bestBookmaker: bestValueDoc.bestBookmaker as string,
       }),
       sameAsModel: pick === bestValueDoc.selection,
+      hasValue: docs.some((doc) => (doc.ev as number) >= MIN_EV),
       outcomes: Object.fromEntries((["home", "draw", "away"] as const).map((sel) => {
         const doc = docs.find((s) => s.selection === sel);
         return [sel, resolveOutcome(mid, sel, {
@@ -560,6 +612,52 @@ export async function getEvSignals(): Promise<EvSignal[]> {
   // inside the cache window drops off immediately rather than up to 60s late.
   const nowIso = new Date().toISOString();
   return rows.filter((r) => r.kickoff_utc > nowIso);
+}
+
+// Every upcoming fixture (next 15 days) with a frozen prediction and at least
+// one bookmaker price, value or not, for the Insights "All odds & value" list.
+// Value matches come back exactly as getEvSignals builds them (hasValue: true).
+async function loadOddsFeed(): Promise<EvSignal[]> {
+  const d = await db();
+  const nowIso = new Date().toISOString();
+  const horizon = new Date(Date.now() + 15 * 86_400_000).toISOString();
+  const upcomingIds = (await d
+    .collection("matches")
+    .find({ status: "SCHEDULED", kickoffUtc: { $gt: nowIso, $lte: horizon } }, { projection: { _id: 1 } })
+    .toArray())
+    .map((m) => String(m._id));
+  if (upcomingIds.length === 0) return [];
+  const withOdds = (await d.collection("odds_snapshots").distinct("matchId", { matchId: { $in: upcomingIds as any[] } })).map(String);
+  if (withOdds.length === 0) return [];
+  return buildSignalRows(d, withOdds, true);
+}
+
+const getOddsFeedCached = unstable_cache(loadOddsFeed, ["odds-feed-v1"], { revalidate: 60 });
+
+export async function getOddsFeed(): Promise<EvSignal[]> {
+  const rows = await getOddsFeedCached();
+  const nowIso = new Date().toISOString();
+  return rows.filter((r) => r.kickoff_utc > nowIso);
+}
+
+// How many of today's (UK date) fixtures have already kicked off, for the
+// "already kicked off — follow live" line above the odds list.
+export async function getKickedOffTodayCount(): Promise<number> {
+  const d = await db();
+  const now = new Date();
+  const ukDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" });
+  const today = ukDate.format(now);
+  const rows = await d
+    .collection("matches")
+    .find(
+      {
+        kickoffUtc: { $gte: new Date(now.getTime() - 24 * 3600_000).toISOString(), $lte: now.toISOString() },
+        status: { $nin: ["POSTPONED", "CANCELLED", "CANCELED", "ABANDONED"] },
+      },
+      { projection: { kickoffUtc: 1 } },
+    )
+    .toArray();
+  return rows.filter((m) => ukDate.format(new Date(String(m.kickoffUtc))) === today).length;
 }
 
 // ---------------------------------------------------------------- live matches

@@ -245,14 +245,23 @@ function tabClass(active: boolean): string {
 
 export default function InsightsFixtures({
   signals,
-}: { signals: EvSignal[] }) {
+  feed = signals,
+  kickedOffToday = 0,
+}: {
+  /** Value signals only: feeds the "Biggest edge" card. */
+  signals: EvSignal[];
+  /** Every upcoming fixture with odds + prediction (value or not): feeds "All odds & value". */
+  feed?: EvSignal[];
+  /** Today's fixtures that have already kicked off (and so dropped out of the list). */
+  kickedOffToday?: number;
+}) {
   const backFrom = useBackFrom();
   const [tab, setTab] = useState<"signals" | "fixtures">("signals");
   const [oddsFmt, setOddsFmt] = useState<OddsFormat>("frac");
   // Defaults to "Today" so the page opens on the most immediate edge — but
   // falls back to "Full week" when there's nothing today (non-matchdays,
   // international breaks) rather than opening on an empty state.
-  const [when, setWhen] = useState<WhenKey>(() => (signals.some((s) => inWhen(s.kickoff_utc, "today")) ? "today" : "week"));
+  const [when, setWhen] = useState<WhenKey>(() => (feed.some((s) => inWhen(s.kickoff_utc, "today")) ? "today" : "week"));
 
   const [upcoming, setUpcoming] = useState<UpcomingFixtureWithSignal[]>([]);
   const [loading, setLoading] = useState(false);
@@ -271,9 +280,9 @@ export default function InsightsFixtures({
   // on hydration) and grown — never reshuffled — as the list needs more slots.
   const [valueStripPicks, setValueStripPicks] = useState<(typeof VALUE_SIGNAL_STRIPS)[number][]>([]);
   useEffect(() => {
-    const needed = Math.ceil(Math.max(signals.length, 1) / 8) + 1;
+    const needed = Math.ceil(Math.max(feed.length, 1) / 8) + 1;
     setValueStripPicks((prev) => (prev.length >= needed ? prev : extendNoAdjacentDupes(prev, VALUE_SIGNAL_STRIPS, needed)));
-  }, [signals.length]);
+  }, [feed.length]);
 
   // Same idea, but for the All Fixtures tab: one real strip banner per
   // every-8-cards slot, picked once client-side and grown (never reshuffled)
@@ -326,14 +335,14 @@ export default function InsightsFixtures({
     return () => clearTimeout(timer);
   }, [highlightId]);
 
-  const inTimeframe = useMemo(() => signals.filter((s) => inWhen(s.kickoff_utc, when)), [signals, when]);
+  const inTimeframe = useMemo(() => feed.filter((s) => inWhen(s.kickoff_utc, when)), [feed, when]);
   const signalLeagues = competitionOptions(inTimeframe.map((s) => s.league), league);
   const fixtureLeagues = competitionOptions(upcoming.map((u) => u.fixture.league), league);
   const pickLeague = (lg: "ALL" | League) => { setLeague(lg); setTier(null); };
   const pickWhen = (w: WhenKey) => {
     setWhen(w);
     // Keep the competition only if the new timeframe still has fixtures in it.
-    if (league !== "ALL" && !signals.some((s) => s.league === league && inWhen(s.kickoff_utc, w))) { setLeague("ALL"); setTier(null); }
+    if (league !== "ALL" && !feed.some((s) => s.league === league && inWhen(s.kickoff_utc, w))) { setLeague("ALL"); setTier(null); }
   };
 
   const visible = useMemo(() => {
@@ -376,7 +385,7 @@ export default function InsightsFixtures({
       </div>
 
       {tab === "signals" ? (
-        signals.length === 0 ? (
+        feed.length === 0 && signals.length === 0 ? (
           <div className="mt-8">
             <p className="font-body text-[15px] font-semibold text-ink">No live value signals</p>
             <p className="mt-1 font-body text-[13px] text-muted">Check back on matchdays.</p>
@@ -387,7 +396,7 @@ export default function InsightsFixtures({
             <div className="mt-6 flex flex-wrap items-end gap-x-6 gap-y-2">
               <div role="group" aria-label="Matchday" className="-mx-4 flex items-end gap-x-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:gap-x-5 sm:px-0 [&::-webkit-scrollbar]:hidden">
                 {WHENS.map((w) => {
-                  const n = signals.filter((s) => inWhen(s.kickoff_utc, w.key)).length;
+                  const n = feed.filter((s) => inWhen(s.kickoff_utc, w.key)).length;
                   return (
                     <button key={w.key} type="button" onClick={() => pickWhen(w.key)} aria-pressed={when === w.key}
                       disabled={n === 0} className={`${optClass(when === w.key)} text-[13px] font-medium sm:text-[14px]`}>
@@ -422,22 +431,37 @@ export default function InsightsFixtures({
             )}
 
             {(() => {
-              const list = signals.filter((s) =>
+              const inFilter = (s: EvSignal) =>
                 (league === "ALL" || s.league === league) &&
                 (tier === null || nlTierFromRound(s.round) === tier) &&
-                inWhen(s.kickoff_utc, when),
+                inWhen(s.kickoff_utc, when);
+              const list = signals.filter(inFilter);
+              const all = feed.filter(inFilter);
+              const kickedOffNote = when === "today" && kickedOffToday > 0 && (
+                <p className="mt-6 font-body text-[13px] text-muted">
+                  {kickedOffToday} {kickedOffToday === 1 ? "game has" : "games have"} already kicked off today:{" "}
+                  <Link href="/live" className="font-medium text-ink underline-offset-4 hover:underline">follow them live →</Link>
+                </p>
               );
-              if (list.length === 0) {
-                return <p className="mt-8 font-body text-[13px] text-muted">No value signals for this filter.</p>;
+              if (list.length === 0 && all.length === 0) {
+                return (
+                  <>
+                    {kickedOffNote}
+                    <p className="mt-8 font-body text-[13px] text-muted">No fixtures with odds for this filter.</p>
+                  </>
+                );
               }
               const edgeOf = (s: EvSignal) => s.bestValue.model_prob - s.bestValue.market_prob;
-              const featured = [...list].sort((a, b) => edgeOf(b) - edgeOf(a))[0];
-              // Everything else, in kickoff order (list is already sorted that
-              // way from getEvSignals()) — featured is pulled out so it isn't
-              // shown a second time below.
-              const rest = list.filter((s) => s.match_id !== featured.match_id);
+              const featured = list.length > 0 ? [...list].sort((a, b) => edgeOf(b) - edgeOf(a))[0] : null;
+              // Every other fixture with odds, value or not, in kickoff order (the
+              // feed is already sorted that way). Featured is pulled out so it
+              // isn't shown a second time below.
+              const rest = all.filter((s) => s.match_id !== featured?.match_id);
               return (
                 <>
+                  {kickedOffNote}
+                  {featured && (
+                  <>
                   <h2 className="mb-3 mt-8 flex items-center gap-2 font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">
                     Biggest edge
                     <span title="Edge = our model's probability minus the probability implied by the best available price. Positive means we rate it likelier than the market does."
@@ -445,10 +469,12 @@ export default function InsightsFixtures({
                   </h2>
                   <FeedHeader />
                   <ValueSignalCard signal={featured} oddsFmt={oddsFmt} featured flat />
+                  </>
+                  )}
 
                   {rest.length > 0 && (
                   <>
-                  <h2 className="mb-3 mt-12 font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">All odds &amp; value</h2>
+                  <h2 className={`mb-3 ${featured ? "mt-12" : "mt-8"} font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink`}>All odds &amp; value</h2>
                   <FeedHeader />
                   <div className="grid gap-x-8 gap-y-8 sm:grid-cols-2 sm:gap-y-10 lg:grid-cols-1 lg:gap-y-0">
                     {rest.map((s, i) => {
