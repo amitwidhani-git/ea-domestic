@@ -8,7 +8,7 @@ import MatchLiveUpdater from "@/components/MatchLiveUpdater";
 import { getFixtures } from "@/lib/data";
 import type { RelatedFixtures } from "@/components/MatchExtras";
 import BackLink from "@/components/BackLink";
-import LivescorebetPromo from "@/components/LivescorebetPromo";
+import TopPromoCarousel from "@/components/TopPromoCarousel";
 import VirginBetPromo from "@/components/VirginBetPromo";
 
 export const dynamic = "force-dynamic";
@@ -81,7 +81,7 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
 
   return (
     <div className="space-y-6">
-      <LivescorebetPromo />
+      <TopPromoCarousel />
       <BackLink fallbackHref="/insights" />
       {/* SEO: one H1 per page. Visually hidden so the existing match header is unchanged. */}
       <h1 className="sr-only">{home} vs {away} Prediction</h1>

@@ -53,5 +53,30 @@
     "termsLabel": "T&Cs apply",
     "brandColor": "#BE312C",
     "priority": 39
+  },
+  {
+    "id": "betfred",
+    "name": "Betfred",
+    "tagline": "Sports Betting",
+    "badge": "New Offer",
+    "logoInitials": "BF",
+    "href": "https://bfpartners.click/o/O97dRx?site_id=117700",
+    "termsLabel": "T&Cs apply",
+    "brandColor": "#EB0E24",
+    "aliases": [
+      "betfred_uk"
+    ],
+    "priority": 3
+  },
+  {
+    "id": "matchbook",
+    "name": "Matchbook",
+    "tagline": "Betting Exchange",
+    "badge": "New Offer",
+    "logoInitials": "MB",
+    "href": "https://track.matchbook-gaming.com/o/8p06HZ?site_id=101246",
+    "termsLabel": "T&Cs apply",
+    "brandColor": "#C51A1B",
+    "priority": 7
   }
 ]

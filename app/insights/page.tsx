@@ -1,5 +1,5 @@
 import Link from "next/link";
-import LivescorebetPromo from "@/components/LivescorebetPromo";
+import TopPromoCarousel from "@/components/TopPromoCarousel";
 import VirginBetPromo from "@/components/VirginBetPromo";
 import InsightsFixtures from "@/components/InsightsFixtures";
 import SettledSignalsSection from "@/components/SettledSignalsSection";
@@ -14,7 +14,7 @@ export default async function InsightsPage() {
 
   return (
     <div className="space-y-10 sm:space-y-12">
-      <LivescorebetPromo />
+      <TopPromoCarousel />
 
       <InsightsFixtures signals={signals} feed={feed} kickedOffToday={kickedOffToday} />
 

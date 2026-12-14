@@ -21,6 +21,8 @@ import Bet247Promo from "@/components/Bet247Promo";
 import BetwayPromo from "@/components/BetwayPromo";
 import VirginBetPromo from "@/components/VirginBetPromo";
 import SpreadexPromo from "@/components/SpreadexPromo";
+import BetfredPromo from "@/components/BetfredPromo";
+import MatchbookPromo from "@/components/MatchbookPromo";
 import { useBackFrom } from "@/lib/useBackFrom";
 import { WHENS, inWhen, type WhenKey } from "@/lib/when";
 import { Count, OptLabel, OverflowGroup, competitionOptions, optClass } from "@/components/FilterTabs";
@@ -31,7 +33,7 @@ import type { EvSignal, League, UpcomingFixtureWithSignal } from "@/lib/types";
 // (replacing the generic placeholder AffiliateBar previously used there).
 const STRIP_BANNERS = [
   BetanoPromo, LivescorebetPromo, BetMazePromo, BetrinoPromo, BetsunaPromo,
-  FruityKingPromo, MogobetPromo, MonsterCasinoPromo, SpinzwinPromo, Bet247Promo, BetwayPromo, VirginBetPromo, SpreadexPromo,
+  FruityKingPromo, MogobetPromo, MonsterCasinoPromo, SpinzwinPromo, Bet247Promo, BetwayPromo, VirginBetPromo, SpreadexPromo, BetfredPromo, MatchbookPromo,
 ];
 
 // Value Signals gets its own, smaller rotation — just the two newest/priority

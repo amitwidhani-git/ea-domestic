@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import LivescorebetPromo from "@/components/LivescorebetPromo";
+import TopPromoCarousel from "@/components/TopPromoCarousel";
 import VirginBetPromo from "@/components/VirginBetPromo";
 import SpreadexPromo from "@/components/SpreadexPromo";
 import GrosvenorPromo from "@/components/GrosvenorPromo";
@@ -73,7 +73,7 @@ export default async function TrackRecordPage({ searchParams }: { searchParams: 
       {jsonLd && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       )}
-      <LivescorebetPromo />
+      <TopPromoCarousel />
 
       {report ? (
         <TrackRecordDashboard report={report} tab={tab} games={games} gameQuery={gameQuery} gameLeagues={gameLeagues} />

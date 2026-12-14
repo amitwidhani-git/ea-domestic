@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import EdgesExplorer from "@/components/EdgesExplorer";
 import LiveMatchesBar from "@/components/LiveMatchesBar";
-import LivescorebetPromo from "@/components/LivescorebetPromo";
+import TopPromoCarousel from "@/components/TopPromoCarousel";
 import VirginBetPromo from "@/components/VirginBetPromo";
 import RecentResultsTicker from "@/components/RecentResultsTicker";
 import GameTeaser from "@/components/game/GameTeaser";
@@ -81,7 +81,7 @@ export default async function HomePage() {
 
   return (
     <div>
-      <LivescorebetPromo />
+      <TopPromoCarousel />
 
       <div className="mt-5 space-y-10 sm:space-y-12">
         <LiveMatchesBar initial={liveMatches} />

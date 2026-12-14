@@ -1,7 +1,7 @@
 import type { CtaAffiliate } from "@/lib/affiliates";
 
 // Partner logomarks taken from each brand's own logo file: Betano's "B", Grosvenor's
-// "G" emblem, Virgin Bet's hexagon, Spreadex's "S" roundel, and Betway's "bw" / LiveScoreBet's "LSB" cut from their wordmarks
+// "G" emblem, Virgin Bet's hexagon, Spreadex's "S" roundel, Betfred's "B", Matchbook's "M", and Betway's "bw" / LiveScoreBet's "LSB" cut from their wordmarks
 // (public/*-mark.png), each on the background colour the logo is drawn for.
 const MARKS: Record<string, { src: string; bg: string; img: string; box: string }> = {
   betano: { src: "/betano-mark.png", bg: "#ffffff", img: "h-full w-full", box: "w-5 p-[3px]" },
@@ -10,6 +10,8 @@ const MARKS: Record<string, { src: string; bg: string; img: string; box: string 
   livescorebet: { src: "/livescorebet-mark.png", bg: "#000000", img: "h-[9px] w-auto", box: "px-[4px]" },
   spreadex: { src: "/spreadex-mark.png", bg: "#ffffff", img: "h-full w-full", box: "w-5 p-[2px]" },
   virginbet: { src: "/virginbet-mark.png", bg: "#E10A0A", img: "h-full w-full", box: "w-5" },
+  betfred: { src: "/betfred-mark.png", bg: "linear-gradient(45deg, #EB0E24, #7100D6, #0028F0)", img: "h-full w-full", box: "w-5" },
+  matchbook: { src: "/matchbook-mark.png", bg: "#C51A1B", img: "h-full w-full", box: "w-5" },
 };
 
 /**
