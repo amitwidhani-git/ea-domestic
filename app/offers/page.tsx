@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ComponentType } from "react";
 import BetanoPromo from "@/components/BetanoPromo";
+import TopPromoCarousel from "@/components/TopPromoCarousel";
 import LivescorebetPromo from "@/components/LivescorebetPromo";
 import MogobetPromo from "@/components/MogobetPromo";
 import FruityKingPromo from "@/components/FruityKingPromo";
@@ -16,6 +17,8 @@ import SpreadexPromo from "@/components/SpreadexPromo";
 import Bet10Promo from "@/components/Bet10Promo";
 import GrosvenorPromo from "@/components/GrosvenorPromo";
 import CopyBetPromo from "@/components/CopyBetPromo";
+import BetfredPromo from "@/components/BetfredPromo";
+import MatchbookPromo from "@/components/MatchbookPromo";
 import { getAffiliateList, isLive } from "@/lib/affiliates";
 
 export const dynamic = "force-dynamic";
@@ -46,6 +49,8 @@ const PROMO_BY_ID: Record<string, ComponentType> = {
   grosvenor: GrosvenorPromo,
   spreadex: SpreadexPromo,
   copybet: CopyBetPromo,
+  betfred: BetfredPromo,
+  matchbook: MatchbookPromo,
 };
 
 export default async function OffersPage() {
@@ -55,7 +60,7 @@ export default async function OffersPage() {
 
   return (
     <div className="space-y-8">
-      <LivescorebetPromo />
+      <TopPromoCarousel />
 
       <section>
         <h1 className="font-display text-4xl tracking-wide">Partner Offers</h1>

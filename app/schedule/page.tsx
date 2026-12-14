@@ -9,6 +9,7 @@ import OddsPanel from "@/components/OddsPanel";
 import MatchWidget from "@/components/MatchWidget";
 import BetanoPromo from "@/components/BetanoPromo";
 import BetMazePromo from "@/components/BetMazePromo";
+import TopPromoCarousel from "@/components/TopPromoCarousel";
 import LivescorebetPromo from "@/components/LivescorebetPromo";
 import BetsunaPromo from "@/components/BetsunaPromo";
 import BetrinoPromo from "@/components/BetrinoPromo";
@@ -19,6 +20,8 @@ import SpinzwinPromo from "@/components/SpinzwinPromo";
 import VirginBetPromo from "@/components/VirginBetPromo";
 import SpreadexPromo from "@/components/SpreadexPromo";
 import Bet10Promo from "@/components/Bet10Promo";
+import BetfredPromo from "@/components/BetfredPromo";
+import MatchbookPromo from "@/components/MatchbookPromo";
 import SubscribeRegister from "@/components/SubscribeRegister";
 import { useBackFrom } from "@/lib/useBackFrom";
 import { formatMinute } from "@/lib/matchEvents";
@@ -41,6 +44,8 @@ const STRIP_PROMOS: { id: string; Promo: React.ComponentType }[] = [
   { id: "10bet", Promo: Bet10Promo },
   { id: "virginbet", Promo: VirginBetPromo },
   { id: "spreadex", Promo: SpreadexPromo },
+  { id: "betfred", Promo: BetfredPromo },
+  { id: "matchbook", Promo: MatchbookPromo },
 ];
 const FIRST_WEEK_ID = "betano";
 
@@ -267,7 +272,7 @@ function SchedulePageInner() {
 
   return (
     <div className="space-y-8">
-      <LivescorebetPromo />
+      <TopPromoCarousel />
       <div>
         <h1 className="font-display text-4xl tracking-wide">2026/27 Season Schedule</h1>
         <p className="mt-2 text-sm text-ink max-w-2xl">
