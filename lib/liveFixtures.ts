@@ -208,9 +208,10 @@ export function toLiveMatch(doc: LiveFixtureDoc): LiveMatch {
     home: { id: doc.home.id, name: doc.home.name, logo: doc.home.logo },
     away: { id: doc.away.id, name: doc.away.name, logo: doc.away.logo },
     score: {
-      home: doc.score.home ?? 0,
-      away: doc.score.away ?? 0,
-      ht: { home: doc.score.ht?.home ?? null, away: doc.score.ht?.away ?? null },
+      // `score` is missing on some poller docs (e.g. just before kick-off) — treat as 0-0.
+      home: doc.score?.home ?? 0,
+      away: doc.score?.away ?? 0,
+      ht: { home: doc.score?.ht?.home ?? null, away: doc.score?.ht?.away ?? null },
     },
     status: {
       short: doc.status.short,
