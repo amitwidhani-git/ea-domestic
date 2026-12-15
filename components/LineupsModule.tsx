@@ -59,15 +59,21 @@ function Pitch({ team, side, events }: { team: LineupTeam; side: Side; events: M
 
 /** Lineups (spec 10.2): Pitch / List and team toggles, subs who came on, card icons. Rendered only when lineups exist. */
 export default function LineupsModule({ lineups, events, homeName, awayName }: {
-  lineups: { home: LineupTeam; away: LineupTeam };
+  lineups: Partial<Record<Side, LineupTeam>>;
   events: MatchEvent[];
   homeName: string;
   awayName: string;
 }) {
   const [view, setView] = useState<"pitch" | "list">("pitch");
-  const [side, setSide] = useState<Side>("home");
+  const [selectedSide, setSide] = useState<Side>("home");
+  const hasHome = Array.isArray(lineups.home?.startXI);
+  const hasAway = Array.isArray(lineups.away?.startXI);
+  const side = selectedSide === "home" ? (hasHome ? "home" : "away") : (hasAway ? "away" : "home");
   const team = lineups[side];
-  const cameOn = team.substitutes
+  if (!team || !Array.isArray(team.startXI)) {
+    return <p className="font-data text-xs text-muted">Lineups not available.</p>;
+  }
+  const cameOn = (Array.isArray(team.substitutes) ? team.substitutes : [])
     .map((p) => ({ p, ev: playerEvents(events, side, p.name).cameOn }))
     .filter((x) => x.ev);
   const toggle = (active: boolean) => `rounded-full px-2.5 py-1 font-body text-[11px] font-semibold ${active ? "bg-ink text-panel" : "text-muted hover:text-ink"}`;
@@ -80,8 +86,8 @@ export default function LineupsModule({ lineups, events, homeName, awayName }: {
           <button className={toggle(view === "list")} aria-pressed={view === "list"} onClick={() => setView("list")}>List</button>
         </div>
         <div className="flex gap-1" role="group" aria-label="Team">
-          <button className={toggle(side === "home")} aria-pressed={side === "home"} onClick={() => setSide("home")} title={homeName}>{shortCode(homeName)}</button>
-          <button className={toggle(side === "away")} aria-pressed={side === "away"} onClick={() => setSide("away")} title={awayName}>{shortCode(awayName)}</button>
+          <button className={toggle(side === "home")} aria-pressed={side === "home"} disabled={!hasHome} onClick={() => setSide("home")} title={homeName}>{shortCode(homeName)}</button>
+          <button className={toggle(side === "away")} aria-pressed={side === "away"} disabled={!hasAway} onClick={() => setSide("away")} title={awayName}>{shortCode(awayName)}</button>
         </div>
       </div>
       <p className="font-data text-[11px] text-muted">{[team.formation, team.coach].filter(Boolean).join(" · ")}</p>
