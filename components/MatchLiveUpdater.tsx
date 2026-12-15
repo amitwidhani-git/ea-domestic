@@ -551,13 +551,14 @@ function StatBar({ home, away, label }: { home: number | string; away: number | 
 
 function StatsTab({ data, phase }: { data: MatchDetail; phase: "PRE" | "LIVE" | "POST" }) {
   const { stats, homeTeam, awayTeam } = data;
+  const comparableStats = stats?.home && stats?.away ? stats : null;
   return (
     <div className="space-y-6">
       {phase === "LIVE" && (
         <p className="font-data text-[10px] text-muted"><span className="text-live">●</span> Updating every 60s</p>
       )}
 
-      {!stats ? (
+      {!comparableStats ? (
         <div className="space-y-2">
           <p className="font-data text-sm text-muted">
             {phase === "PRE" ? "Match stats will appear here once the game kicks off." : "Match stats not available."}
@@ -570,8 +571,8 @@ function StatsTab({ data, phase }: { data: MatchDetail; phase: "PRE" | "LIVE" | 
             <span className="text-accent">{homeTeam.name}</span>
             <span className="text-sky-400">{awayTeam.name}</span>
           </div>
-          {STAT_LABELS.filter(({ key }) => stats.home[key] != null || stats.away[key] != null).map(({ key, label }) => (
-            <StatBar key={key} home={stats.home[key] ?? 0} away={stats.away[key] ?? 0} label={label} />
+          {STAT_LABELS.filter(({ key }) => comparableStats.home[key] != null || comparableStats.away[key] != null).map(({ key, label }) => (
+            <StatBar key={key} home={comparableStats.home[key] ?? 0} away={comparableStats.away[key] ?? 0} label={label} />
           ))}
         </div>
       )}
