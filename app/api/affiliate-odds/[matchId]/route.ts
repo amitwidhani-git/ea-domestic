@@ -1,0 +1,69 @@
+/**
+ * GET /api/affiliate-odds/[matchId]?affiliate=virginbet
+ *
+ * Affiliate-feed prices for one match, as the site reads them: the fresh Full
+ * Time prices (what lists will show), every kept market, kick-off prices, and
+ * the site's own /go deep link for each Full Time selection. Used for staging
+ * validation now and as the match-page poll endpoint in Phase 4.
+ *
+ * 404 when FEATURE_AFFILIATE_LIVE_ODDS is off. Read-only.
+ */
+import { NextRequest, NextResponse } from "next/server";
+import { affiliateLiveOddsEnabled } from "@/lib/flags";
+import { getKickoffPrices, getLiveMarkets, getMatchMarkets } from "@/lib/affiliateOdds";
+import { FRESH_MS, isBettable, toAffiliateId } from "@/lib/affiliateMarket";
+import { goHref } from "@/lib/affiliateDeepLink";
+import { MARKET_TYPE } from "@/lib/affiliateTypes";
+import { decodeParam } from "@/lib/decodeParam";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest, { params }: { params: Promise<{ matchId: string }> }) {
+  if (!affiliateLiveOddsEnabled()) return NextResponse.json({ error: "not found" }, { status: 404 });
+
+  const { matchId: raw } = await params;
+  const matchId = decodeParam(raw);
+  const affiliate = toAffiliateId(req.nextUrl.searchParams.get("affiliate") ?? "virginbet");
+  if (!affiliate) return NextResponse.json({ error: "unknown affiliate" }, { status: 400 });
+
+  const now = Date.now();
+  const [live, markets, kickoff] = await Promise.all([
+    getLiveMarkets([matchId], { affiliate, now }),
+    getMatchMarkets(matchId, { affiliate }),
+    getKickoffPrices(matchId, { affiliate }),
+  ]);
+
+  const ft = markets?.markets.find((m) => m.marketType === MARKET_TYPE.FULL_TIME) ?? null;
+  const ageSeconds = ft ? Math.round((now - Date.parse(ft.updatedAt)) / 1000) : null;
+
+  return NextResponse.json(
+    {
+      matchId,
+      affiliate,
+      now: new Date(now).toISOString(),
+      linked: !!markets, // false = no auto/manual affiliate_event_map row for this match
+      eventId: markets?.eventId ?? null,
+      fullTime: ft && {
+        updatedAt: ft.updatedAt,
+        ageSeconds,
+        // Hidden on lists when older than 15 minutes (lists fall back to the existing odds source).
+        fresh: !!live[matchId],
+        freshLimitSeconds: FRESH_MS / 1000,
+        selections: ft.selections.map((s) => ({
+          side: s.side,
+          name: s.name,
+          odds: s.odds,
+          probability: s.probability,
+          suspended: s.suspended,
+          selectionId: s.id,
+          goHref: isBettable(s)
+            ? goHref(affiliate, { sel: s.id, event: ft.eventId, match: matchId, mt: ft.marketType, odds: s.odds, src: "staging-check" })
+            : null,
+        })),
+      },
+      markets: markets?.markets ?? [],
+      kickoff,
+    },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
+}

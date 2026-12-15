@@ -116,6 +116,60 @@ export async function getMatchMarkets(matchId: string, opts: { affiliate?: Affil
   }
 }
 
+export interface LinkedEvent {
+  matchId: string | null;
+  eventId: string;
+  eventName: string | null;
+  startTime: string | null;
+  status: string;
+  confidence: number | null;
+}
+
+/**
+ * Event-map rows starting in a window around now (staging validation: which of
+ * today's games the feed has linked, and which are awaiting review / unmatched).
+ * Not cached: it is a diagnostic read. Empty when the flag is off.
+ */
+export async function listLinkedEvents(opts: { affiliate?: AffiliateId; now?: number; hoursBack?: number; hoursAhead?: number } = {}): Promise<{
+  counts: Record<string, number>;
+  events: LinkedEvent[];
+}> {
+  if (!affiliateLiveOddsEnabled()) return { counts: {}, events: [] };
+  const now = opts.now ?? Date.now();
+  const from = new Date(now - (opts.hoursBack ?? 3) * 3_600_000);
+  const to = new Date(now + (opts.hoursAhead ?? 36) * 3_600_000);
+  const d = await getDb();
+  // startTime is a BSON Date per the brief; also accept ISO strings in case a writer stores them that way.
+  const filter = {
+    affiliate: opts.affiliate ?? DEFAULT_AFFILIATE,
+    $or: [
+      { startTime: { $gte: from, $lte: to } },
+      { startTime: { $gte: from.toISOString(), $lte: to.toISOString() } },
+    ],
+  };
+  const rows = await d
+    .collection("affiliate_event_map")
+    .find(filter, { projection: { _id: 0, matchId: 1, eventId: 1, eventName: 1, startTime: 1, status: 1, confidence: 1 } })
+    .sort({ startTime: 1 })
+    .limit(500)
+    .toArray();
+  const counts: Record<string, number> = {};
+  const events = rows.map((r): LinkedEvent => {
+    const status = String(r.status ?? "unknown");
+    counts[status] = (counts[status] ?? 0) + 1;
+    const st = r.startTime instanceof Date ? r.startTime.toISOString() : typeof r.startTime === "string" ? r.startTime : null;
+    return {
+      matchId: r.matchId ? String(r.matchId) : null,
+      eventId: String(r.eventId),
+      eventName: r.eventName ? String(r.eventName) : null,
+      startTime: st,
+      status,
+      confidence: typeof r.confidence === "number" ? r.confidence : null,
+    };
+  });
+  return { counts, events };
+}
+
 /** Prices frozen at kick-off, from affiliate_kickoff_prices only. */
 export async function getKickoffPrices(matchId: string, opts: { affiliate?: AffiliateId } = {}): Promise<FeedKickoffPrices | null> {
   if (!affiliateLiveOddsEnabled() || !matchId) return null;

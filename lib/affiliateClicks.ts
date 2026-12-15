@@ -20,6 +20,9 @@ export interface AffiliateClick {
   src: string | null;
   referer: string | null;
   uaHash: string | null;
+  /** Vercel environment ("production" | "preview" | "development"): staging shares the
+   *  production database, so test clicks must be separable from real ones. */
+  env: string;
 }
 
 const EVENT_ID_RE = /^SBTE_\d+_\d+$/;
@@ -56,6 +59,7 @@ export function buildAffiliateClick(
     src: ok(query.get("src"), SRC_RE),
     referer: headers.referer ? headers.referer.slice(0, 500) : null,
     uaHash: hashUserAgent(headers.userAgent),
+    env: process.env.VERCEL_ENV ?? "development",
   };
 }
 
