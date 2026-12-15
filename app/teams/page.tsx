@@ -3,6 +3,7 @@ import { MongoClient, type Db } from "mongodb";
 import { unstable_cache } from "next/cache";
 import BetanoPromo from "@/components/BetanoPromo";
 import BetMazePromo from "@/components/BetMazePromo";
+import TopPromoCarousel from "@/components/TopPromoCarousel";
 import LivescorebetPromo from "@/components/LivescorebetPromo";
 import BetsunaPromo from "@/components/BetsunaPromo";
 import BetrinoPromo from "@/components/BetrinoPromo";
@@ -14,6 +15,8 @@ import Bet247Promo from "@/components/Bet247Promo";
 import BetwayPromo from "@/components/BetwayPromo";
 import VirginBetPromo from "@/components/VirginBetPromo";
 import SpreadexPromo from "@/components/SpreadexPromo";
+import BetfredPromo from "@/components/BetfredPromo";
+import MatchbookPromo from "@/components/MatchbookPromo";
 import LeagueSection, { type TeamDoc } from "@/components/teams/LeagueSection";
 import CountryBlock from "@/components/teams/CountryBlock";
 import EuroFilterBar from "@/components/teams/EuroFilterBar";
@@ -28,7 +31,7 @@ import { COUNTRIES, COUNTRY_LEAGUES, CONTINENTAL_LEAGUES, LEAGUES, type League }
 const STRIP_PROMOS: React.ComponentType[] = [
   BetanoPromo, LivescorebetPromo, BetsunaPromo, BetrinoPromo, MogobetPromo,
   FruityKingPromo, MonsterCasinoPromo, SpinzwinPromo, BetMazePromo,
-  Bet247Promo, BetwayPromo, VirginBetPromo, SpreadexPromo,
+  Bet247Promo, BetwayPromo, VirginBetPromo, SpreadexPromo, BetfredPromo, MatchbookPromo,
 ];
 
 function shuffled<T>(arr: readonly T[]): T[] {
@@ -175,7 +178,7 @@ export default async function TeamsPage() {
     <Suspense fallback={null}>
       <EuroFilterProvider>
         <div className="space-y-10">
-          <LivescorebetPromo />
+          <TopPromoCarousel />
           <div>
             <h1 className="font-display text-4xl tracking-wide">Teams</h1>
             <p className="mt-2 max-w-2xl text-sm text-ink">

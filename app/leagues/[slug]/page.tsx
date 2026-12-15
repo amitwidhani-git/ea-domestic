@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { cache } from "react";
 import ProbBar from "@/components/ProbBar";
-import LivescorebetPromo from "@/components/LivescorebetPromo";
+import TopPromoCarousel from "@/components/TopPromoCarousel";
 import BetwayPromo from "@/components/BetwayPromo";
 import { getDb, getFixtures } from "@/lib/data";
 import { LEAGUES, leagueFromSlug, leagueHubPath, type League } from "@/lib/leagues";
@@ -92,7 +92,7 @@ export default async function LeagueHubPage({ params }: { params: Promise<{ slug
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
 
       {/* Fixed strip promos: LiveScoreBet leads every league hub, Betway closes it. */}
-      <LivescorebetPromo />
+      <TopPromoCarousel />
 
       <Link href="/teams" className="font-data text-xs text-muted hover:text-ink">
         ← All Teams
