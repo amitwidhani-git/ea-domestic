@@ -14,7 +14,9 @@ import { unstable_cache } from "next/cache";
 import type { Db } from "mongodb";
 import { getDb } from "./data";
 import { affiliateLiveOddsEnabled } from "./flags";
-import { freshOrNull, USABLE_MAP_STATUSES } from "./affiliateMarket";
+import { freshOrNull, toIso, USABLE_MAP_STATUSES } from "./affiliateMarket";
+import { applyFeedToSignals, type BaselineOdds } from "./affiliateSignals";
+import type { EvSignal } from "./types";
 import {
   loadKickoffPrices,
   loadLiveMarkets,
@@ -22,7 +24,7 @@ import {
   type AffiliateStore,
   type MatchMarkets,
 } from "./affiliateOddsCore";
-import type { AffiliateId, FeedKickoffPrices, FeedMatchPrices, RawEventMap, RawKickoffPrices, RawMarket } from "./affiliateTypes";
+import type { AffiliateId, DateLike, FeedKickoffPrices, FeedMatchPrices, RawEventMap, RawKickoffPrices, RawMarket, Side } from "./affiliateTypes";
 
 export type { MatchMarkets } from "./affiliateOddsCore";
 
@@ -168,6 +170,84 @@ export async function listLinkedEvents(opts: { affiliate?: AffiliateId; now?: nu
     };
   });
   return { counts, events };
+}
+
+// ---------------------------------------------------------------- homepage list (Phase 3)
+
+type BaselineRequest = { matchId: string; selections: Partial<Record<Side, string>> };
+
+/**
+ * Feed odds per side at the moment each prediction was logged (predictions.frozenAt),
+ * from affiliate_odds_history: the latest unsuspended price change at or before
+ * frozenAt. Empty when the history collection has nothing for these selections.
+ */
+async function loadBaselines(reqs: BaselineRequest[], affiliate: AffiliateId): Promise<Record<string, BaselineOdds>> {
+  const d = await getDb();
+  const preds = await d
+    .collection("predictions")
+    .find({ matchId: { $in: reqs.map((r) => r.matchId) } }, { projection: { _id: 0, matchId: 1, frozenAt: 1 } })
+    .toArray();
+  const frozenAt = new Map<string, number>();
+  for (const p of preds) {
+    const t = Date.parse(toIso(p.frozenAt as DateLike) ?? "");
+    if (Number.isFinite(t)) frozenAt.set(String(p.matchId), t);
+  }
+  const wanted = reqs.filter((r) => frozenAt.has(r.matchId));
+  if (wanted.length === 0) return {};
+  const selIds = wanted.flatMap((r) => Object.values(r.selections).filter((v): v is string => !!v));
+  const latest = new Date(Math.max(...wanted.map((r) => frozenAt.get(r.matchId)!)));
+  const rows = await d
+    .collection("affiliate_odds_history")
+    .find(
+      { affiliate, selectionId: { $in: selIds }, $or: [{ ts: { $lte: latest } }, { ts: { $lte: latest.toISOString() } }] },
+      { projection: { _id: 0, selectionId: 1, odds: 1, suspended: 1, ts: 1 } },
+    )
+    .sort({ ts: -1 })
+    .limit(20_000)
+    .toArray();
+  const bySel = new Map<string, { t: number; odds: number }[]>();
+  for (const r of rows) {
+    const t = Date.parse(toIso(r.ts as DateLike) ?? "");
+    if (!Number.isFinite(t) || r.suspended || !(typeof r.odds === "number" && r.odds > 1)) continue;
+    const id = String(r.selectionId);
+    (bySel.get(id) ?? bySel.set(id, []).get(id)!).push({ t, odds: r.odds });
+  }
+  const out: Record<string, BaselineOdds> = {};
+  for (const r of wanted) {
+    const cut = frozenAt.get(r.matchId)!;
+    const b: BaselineOdds = {};
+    for (const side of ["home", "draw", "away"] as const) {
+      const id = r.selections[side];
+      const hit = id ? (bySel.get(id) ?? []).filter((x) => x.t <= cut).sort((a, z) => z.t - a.t)[0] : undefined;
+      if (hit) b[side] = hit.odds;
+    }
+    if (b.home && b.draw && b.away) out[r.matchId] = b;
+  }
+  return out;
+}
+
+const cachedBaselines = unstable_cache(loadBaselines, ["affiliate-baselines-v1"], { revalidate: 300 });
+
+/**
+ * The homepage list with live affiliate prices applied (see lib/affiliateSignals).
+ * Returns the input unchanged when the flag is off, nothing is linked, or on any
+ * read error: the list must never break because of the feed.
+ */
+export async function withAffiliateOdds(signals: EvSignal[], opts: { affiliate?: AffiliateId; now?: number } = {}): Promise<EvSignal[]> {
+  if (!affiliateLiveOddsEnabled() || signals.length === 0) return signals;
+  const affiliate = opts.affiliate ?? DEFAULT_AFFILIATE;
+  const prices = await getLiveMarkets(signals.map((s) => s.match_id), { affiliate, now: opts.now });
+  if (Object.keys(prices).length === 0) return signals;
+  let baselines: Record<string, BaselineOdds> = {};
+  try {
+    const reqs = Object.values(prices)
+      .map((p) => ({ matchId: p.matchId, selections: { home: p.outcomes.home?.id, draw: p.outcomes.draw?.id, away: p.outcomes.away?.id } }))
+      .sort((a, b) => (a.matchId < b.matchId ? -1 : 1));
+    baselines = await cachedBaselines(reqs, affiliate);
+  } catch (err) {
+    console.error("affiliate baselines failed:", err); // the "Price moved" marker is optional
+  }
+  return applyFeedToSignals(signals, prices, { baselines });
 }
 
 /** Prices frozen at kick-off, from affiliate_kickoff_prices only. */

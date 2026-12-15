@@ -37,6 +37,26 @@ export interface EvOutcome {
   /** Resolved Back-CTA destination (falls back to Betano/LiveScoreBet when
    *  best_bookmaker has no direct affiliate deal); null if neither exists. */
   cta: CtaAffiliate | null;
+  /** Live affiliate-feed price for this outcome (FEATURE_AFFILIATE_LIVE_ODDS). Absent when the flag is off or no fresh price. */
+  feed?: EvOutcomeFeed;
+}
+/** One outcome's affiliate-feed price, attached on the server; JSON-safe. */
+export interface EvOutcomeFeed {
+  affiliate: "virginbet" | "livescorebet";
+  /** Decimal odds; null when suspended. */
+  odds: number | null;
+  /** Bookmaker's margin-free probability (0-1). */
+  probability: number | null;
+  suspended: boolean;
+  selectionId: string;
+  eventId: string;
+  marketType: string;
+  /** ISO time of the price. */
+  updatedAt: string;
+  /** /go/<affiliate>?sel=… redirect, or null when suspended. */
+  href: string | null;
+  /** True when this price is the best (or only) live price for the outcome, so the Best odds cell links to it. */
+  isBest: boolean;
 }
 export interface EvSignal {
   match_id: string; league: League; season: string;
@@ -56,6 +76,8 @@ export interface EvSignal {
   /** false for odds-only rows in the full odds feed (no selection clears the value
    *  bar); the card then hides the Value Signal pill and highlight. Absent = true. */
   hasValue?: boolean;
+  /** Feed price moved ≥ 3pp since the prediction was logged (FEATURE_AFFILIATE_LIVE_ODDS). */
+  priceMoved?: { selection: "home" | "draw" | "away"; from: number; to: number; pp: number } | null;
 }
 export interface SettledEvSignal {
   match_id: string; league: League; selection: "home" | "draw" | "away";

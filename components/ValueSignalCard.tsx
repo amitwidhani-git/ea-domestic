@@ -12,6 +12,34 @@ import { bookmakerName } from "@/lib/bookmakers";
 import { LEAGUE_NAMES, type EvOutcome, type EvSignal } from "@/lib/types";
 import type { CtaAffiliate } from "@/lib/affiliates";
 import { SIDES, TOOLTIP, fmtPp, pct, shortCode } from "@/lib/marketDisplay";
+import { AdMark, FEED_BOOK_NAME, FeedLogo, FeedPriceLink, PriceTime, SuspendedPrice } from "@/components/AffiliatePrice";
+
+const FEED_MARKET_TIP = "The bookmaker's own probability with its margin removed";
+
+/** Market tooltip: the feed's margin-free probability when this outcome uses it, else today's text. */
+const marketTip = (o: EvOutcome) => (o.feed && !o.feed.suspended && o.feed.probability != null ? FEED_MARKET_TIP : TOOLTIP.marketNow);
+
+/**
+ * Source and time of the feed prices under the outcome table, plus the price-moved
+ * marker. Renders nothing without feed data (flag off: unchanged card).
+ */
+function FeedNote({ signal }: { signal: EvSignal }) {
+  const feed = SIDES.map((s) => signal.outcomes[s].feed).find(Boolean);
+  if (!feed) return null;
+  const moved = signal.priceMoved;
+  const movedName = moved ? outcomeName(signal, signal.outcomes[moved.selection]) : "";
+  return (
+    <p className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 font-body text-[11px] text-muted">
+      <span>Market now: {FEED_BOOK_NAME[feed.affiliate]} <PriceTime updatedAt={feed.updatedAt} /></span>
+      {moved && (
+        <span className="font-data text-[var(--ea-market)]" title="Price change since the EdgeIQ prediction was logged">
+          Price moved: {movedName} {moved.from.toFixed(2)} → {moved.to.toFixed(2)}
+        </span>
+      )}
+      <AdMark />
+    </p>
+  );
+}
 
 export type OddsFormat = "frac" | "dec";
 
@@ -94,6 +122,24 @@ function outcomeName(signal: EvSignal, o: EvOutcome): string {
 // price for that outcome, the best other bookmaker's price is shown, named,
 // with no link, so a price is never attributed to a stand-in partner.
 function OddsCell({ signal, outcome, oddsFmt, highlight, refined = false }: { signal: EvSignal; outcome: EvOutcome; oddsFmt: OddsFormat; highlight: boolean; refined?: boolean }) {
+  const feed = outcome.feed;
+  // Live affiliate price (flag on): links via /go/<affiliate>?sel=… when it is the best or only live price.
+  if (feed?.isBest && feed.href && feed.odds != null) {
+    return (
+      <FeedPriceLink
+        href={feed.href} affiliate={feed.affiliate} odds={feed.odds} updatedAt={feed.updatedAt}
+        outcomeLabel={outcome.selection === "draw" ? "the draw" : outcomeName(signal, outcome)}
+        matchId={signal.match_id} league={signal.league}
+        className={`relative z-20 inline-flex items-center justify-end gap-1.5 rounded-[8px] px-2 py-1 font-data text-[13px] ${refined ? "font-semibold" : "font-bold"} transition-[filter] hover:brightness-105 active:brightness-95 ${
+          highlight ? "bg-[var(--ea-signal)] text-accent-fg" : "border border-line text-ink hover:border-muted"
+        }`}
+      >
+        <FeedLogo affiliate={feed.affiliate} />
+        {showPrice(feed.odds, oddsFmt)}
+      </FeedPriceLink>
+    );
+  }
+  if (feed?.suspended && !(outcome.best_price > 0)) return <SuspendedPrice />;
   if (!(outcome.best_price > 0)) return <span className="font-data text-xs text-muted">-</span>;
   if (outcome.cta && !outcome.cta.isFallback) {
     return (
@@ -145,7 +191,7 @@ function OutcomeTable({ signal, oddsFmt }: { signal: EvSignal; oddsFmt: OddsForm
                 </span>
               </td>
               <td className="py-1.5 text-right font-data text-[13.5px] font-semibold text-[var(--ea-model)]">{pct(o.model_prob)}</td>
-              <td className="py-1.5 text-right font-data text-[13.5px] text-[var(--ea-market)]">{pct(o.market_prob)}</td>
+              <td className="py-1.5 text-right font-data text-[13.5px] text-[var(--ea-market)]" title={o.feed ? marketTip(o) : undefined}>{pct(o.market_prob)}</td>
               <td className="py-1.5 pl-2 text-right">
                 <OddsCell signal={signal} outcome={o} oddsFmt={oddsFmt} highlight={signal.hasValue !== false && sel === signal.bestValue.selection} />
               </td>
@@ -217,7 +263,7 @@ function FeedOutcomes({ signal, oddsFmt }: { signal: EvSignal; oddsFmt: OddsForm
             <span className={`${cell} ${ROW[i]} ${rule(i)} col-start-2 font-medium text-[var(--ea-model)]`} title={TOOLTIP.model}>
               <span className="sr-only">EdgeIQ {name}: </span>{pct(o.model_prob)}
             </span>
-            <span className={`${cell} ${ROW[i]} ${rule(i)} col-start-3 text-[var(--ea-market)]`} title={TOOLTIP.marketNow}>
+            <span className={`${cell} ${ROW[i]} ${rule(i)} col-start-3 text-[var(--ea-market)]`} title={marketTip(o)}>
               <span className="sr-only">Market {name}: </span>{pct(o.market_prob)}
             </span>
             <span className={`${cell} ${ROW[i]} ${rule(i)} col-start-4`}>
@@ -450,6 +496,7 @@ export default function ValueSignalCard({
 
         {/* signal, analysis link and tools: one line on desktop, full row width at lg, under the teams from xl */}
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 lg:col-span-3 lg:col-start-1 lg:mt-2 lg:gap-x-4 xl:col-span-2 xl:col-start-2 xl:gap-x-5">
+          <FeedNote signal={signal} />
           <ValueSignalPill signal={signal} refined />
           <Link href={matchHref} className="order-2 ml-auto inline-flex items-center gap-1 font-body text-[12.5px] font-medium text-ink underline-offset-4 hover:underline lg:order-last">
             View Market Analysis <Arrow />
@@ -495,6 +542,7 @@ export default function ValueSignalCard({
       </div>
 
       <OutcomeTable signal={signal} oddsFmt={oddsFmt} />
+      <div className="-mt-1 mb-3 empty:hidden"><FeedNote signal={signal} /></div>
 
       {/* Spacer: the grid stretches cards in a row to equal height, so this pushes
           the signal, tools and footer to the bottom and lines them up across cards. */}
