@@ -12,7 +12,6 @@ import { TOOLTIP, pct, shortCode } from "@/lib/marketDisplay";
 import { bookmakerName } from "@/lib/bookmakers";
 import BookmakerLogo from "@/components/BookmakerLogo";
 import { RedCards } from "@/components/KeyStatsStrip";
-import { ukTime } from "@/components/MatchMarket";
 import Flash from "@/components/Flash";
 
 const PICK_LABEL: Record<"home" | "draw" | "away", string> = { home: "Home", draw: "Draw", away: "Away" };
@@ -121,7 +120,7 @@ export function LiveCard({ m, backFrom, compact = false, current = false }: { m:
       <div className="mt-3">
         <p className="flex h-[18px] items-center justify-between gap-2 font-data text-[11.5px] text-muted">
           <span className="shrink-0">Best odds{m.bestOdds && m.modelPick && <> <span className="text-ink">{PICK_LABEL[m.modelPick]}</span></>}</span>
-          {m.bestOdds?.at ? <span title="Time of the latest bookmaker price">{ukTime(m.bestOdds.at)}</span> : !m.bestOdds && <span>–</span>}
+          {!m.bestOdds && <span>–</span>}
         </p>
         {m.bestOdds?.cta && m.modelPick ? (
           <a href={`/go/${m.bestOdds.cta.affiliateId}`} rel="sponsored nofollow" target="_blank"
