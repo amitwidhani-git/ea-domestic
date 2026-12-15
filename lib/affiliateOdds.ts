@@ -17,6 +17,7 @@ import { affiliateLiveOddsEnabled } from "./flags";
 import { freshOrNull, toIso, USABLE_MAP_STATUSES } from "./affiliateMarket";
 import { applyFeedToSignals, type BaselineOdds } from "./affiliateSignals";
 import type { EvSignal } from "./types";
+import { parseLambdas, type Lambdas } from "./modelMarkets";
 import {
   loadKickoffPrices,
   loadLiveMarkets,
@@ -248,6 +249,24 @@ export async function withAffiliateOdds(signals: EvSignal[], opts: { affiliate?:
     console.error("affiliate baselines failed:", err); // the "Price moved" marker is optional
   }
   return applyFeedToSignals(signals, prices, { baselines });
+}
+
+// ---------------------------------------------------------------- match page (Phase 4)
+
+/**
+ * The prediction's goal rates, for EdgeIQ figures beside "More markets"
+ * (lib/modelMarkets). Null when the flag is off, the field is missing or unreadable.
+ */
+export async function getPredictionLambdas(matchId: string): Promise<Lambdas | null> {
+  if (!affiliateLiveOddsEnabled() || !matchId) return null;
+  try {
+    const d = await getDb();
+    const p = await d.collection("predictions").findOne({ matchId }, { projection: { _id: 0, lambdas: 1 } });
+    return parseLambdas(p?.lambdas);
+  } catch (err) {
+    console.error("affiliate getPredictionLambdas failed:", err);
+    return null;
+  }
 }
 
 /** Prices frozen at kick-off, from affiliate_kickoff_prices only. */

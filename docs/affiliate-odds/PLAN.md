@@ -151,6 +151,20 @@ Ids are validated against `^SBTS_\d+_\d+$`. Phases 3 and 4 only render LiveScore
 | add | `components/KickoffMarketCard.tsx`: kick-off odds and probability; result marker from `matches`, not from the feed |
 | add | `app/api/affiliate-odds/[matchId]/route.ts`: the poll endpoint; 404 when the flag is off; `Cache-Control: s-maxage=15` |
 
+### Phases 3–4: as built (defaults taken for open questions)
+- **Homepage only (Q6):** the feed overlay runs in `app/page.tsx` (`withAffiliateOdds`), not inside `getEvSignals()`, so Insights and every other caller see exactly today's data. Pure logic in `lib/affiliateSignals.ts`.
+- **Value qualification (Q3):** option (a). `hasValue` still comes from `ev_signals`; only the displayed gap uses the feed's `probability`.
+- **Price moved (Q5):** baseline = the latest unsuspended `affiliate_odds_history` price at or before `predictions.frozenAt`, margin removed. If history is empty, no marker shows. It does not fall back to "since first seen".
+- **Model figures (Q4):** Full Time, Double Chance and Draw No Bet come from `probs`. Total Goals, team goals, BTTS and Correct Score are derived from `predictions.lambdas` (independent Poisson, `lib/modelMarkets.ts`) when that field exists. Corners, cards and half-time markets have no model figure.
+- **Compare books (Q10):** unchanged.
+- **Match page:**
+  - The server loads markets, kick-off prices and lambdas only when the flag is on and the match is linked. Otherwise the `affiliate` prop is absent and the page is unchanged.
+  - Polling: `/api/affiliate-odds/<matchId>` every 20s while pre-match. It stops at kick-off and skips while the tab is hidden. The route uses `s-maxage=15`.
+  - Every feed price is hidden once its `updatedAt` is over 15 minutes old.
+  - More markets shows pre-match only.
+  - The kick-off card shows once the match is live or finished.
+- **Click `src` values:** `home-card`, `match-odds`, `match-best-odds`, `match-more-markets`, and `staging-check` (diagnostic endpoint).
+
 ### Phase 5: track record
 | Action | File |
 | --- | --- |

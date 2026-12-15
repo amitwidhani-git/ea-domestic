@@ -10,6 +10,17 @@ import type { RelatedFixtures } from "@/components/MatchExtras";
 import BackLink from "@/components/BackLink";
 import TopPromoCarousel from "@/components/TopPromoCarousel";
 import VirginBetPromo from "@/components/VirginBetPromo";
+import { affiliateLiveOddsEnabled } from "@/lib/flags";
+import { getKickoffPrices, getMatchMarkets, getPredictionLambdas } from "@/lib/affiliateOdds";
+import type { MatchAffiliateData } from "@/lib/affiliateMatch";
+
+/** Affiliate-feed prices for the match page (FEATURE_AFFILIATE_LIVE_ODDS); undefined when off or not linked. */
+async function loadAffiliate(matchId: string): Promise<MatchAffiliateData | undefined> {
+  if (!affiliateLiveOddsEnabled()) return undefined;
+  const [markets, kickoff, lambdas] = await Promise.all([getMatchMarkets(matchId), getKickoffPrices(matchId), getPredictionLambdas(matchId)]);
+  if (!markets && !kickoff) return undefined;
+  return { affiliate: markets?.affiliate ?? kickoff!.affiliate, markets: markets?.markets ?? [], kickoff, lambdas };
+}
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +60,7 @@ export async function generateMetadata({ params }: { params: Promise<{ matchId: 
 export default async function MatchPage({ params }: { params: Promise<{ matchId: string }> }) {
   const { matchId: rawMatchId } = await params;
   const matchId = decodeParam(rawMatchId);
-  const detail = await getMatchDetail(matchId);
+  const [detail, affiliate] = await Promise.all([getMatchDetail(matchId), loadAffiliate(matchId)]);
   if (!detail) notFound();
 
   const isLive = detail.fixture.status === "LIVE";
@@ -86,7 +97,7 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
       {/* SEO: one H1 per page. Visually hidden so the existing match header is unchanged. */}
       <h1 className="sr-only">{home} vs {away} Prediction</h1>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventSchema).replace(/</g, "\\u003c") }} />
-      <MatchLiveUpdater matchId={matchId} initialData={detail} isLive={isLive} related={related} />
+      <MatchLiveUpdater matchId={matchId} initialData={detail} isLive={isLive} related={related} affiliate={affiliate} />
       <VirginBetPromo />
     </div>
   );

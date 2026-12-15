@@ -41,7 +41,7 @@ describe("GET /api/affiliate-odds/[matchId]", () => {
   it("returns fresh Full Time prices with /go deep links, all markets and kick-off prices", async () => {
     const res = await getMatch(JAG_PALACE.matchId);
     expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("cache-control")).toBe("public, s-maxage=15, stale-while-revalidate=15");
     const body = await res.json();
     expect(body).toMatchObject({ linked: true, eventId: JAG_PALACE.eventId, affiliate: "virginbet" });
     expect(body.fullTime.fresh).toBe(true);

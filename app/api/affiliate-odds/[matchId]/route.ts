@@ -4,7 +4,7 @@
  * Affiliate-feed prices for one match, as the site reads them: the fresh Full
  * Time prices (what lists will show), every kept market, kick-off prices, and
  * the site's own /go deep link for each Full Time selection. Used for staging
- * validation now and as the match-page poll endpoint in Phase 4.
+ * validation and as the match-page poll endpoint (Phase 4).
  *
  * 404 when FEATURE_AFFILIATE_LIVE_ODDS is off. Read-only.
  */
@@ -64,6 +64,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ matc
       markets: markets?.markets ?? [],
       kickoff,
     },
-    { headers: { "Cache-Control": "private, no-store" } },
+    // Match page poll endpoint (every 20s pre-match): a short shared cache absorbs many viewers of one match.
+    { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=15" } },
   );
 }

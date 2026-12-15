@@ -6,8 +6,10 @@ export default defineConfig({
     // Mirror tsconfig "paths": {"@/*": ["./*"]}
     alias: { "@": fileURLToPath(new URL("./", import.meta.url)) },
   },
+  // tsconfig has "jsx": "preserve" for Next.js; component tests need the JSX compiled.
+  esbuild: { jsx: "automatic" },
   test: {
     environment: "node",
-    include: ["tests/**/*.test.ts"],
+    include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
   },
 });

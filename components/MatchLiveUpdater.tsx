@@ -17,6 +17,12 @@ import { leagueHubPathFor } from "@/lib/leagues";
 import type { LiveMatch } from "@/lib/liveFixtures";
 import type { MatchDetail, MatchEvent, MatchInjury, MatchNews, LineupPlayer, LineupTeam } from "@/lib/matchDetail";
 import { mapMatchEvent, formatMinute, eventIcon, type RawMatchEvent } from "@/lib/matchEvents";
+import MoreMarkets from "@/components/MoreMarkets";
+import KickoffMarketCard from "@/components/KickoffMarketCard";
+import { useAffiliateMarkets } from "@/components/useAffiliateMarkets";
+import { feedProbs, freshFullTime, moreMarkets, shouldPollFeed, type MatchAffiliateData } from "@/lib/affiliateMatch";
+
+const FEED_MARKET_TIP = "The bookmaker's own probability with its margin removed";
 
 // Both the matches and match_stats collections use normalised status values:
 // SCHEDULED | LIVE | FINISHED. The raw API-Football code (FT/AET/PEN/HT/1H…)
@@ -139,12 +145,14 @@ function num(v: number | string | null | undefined): number {
   return 0;
 }
 export default function MatchLiveUpdater({
-  matchId, initialData, related: relatedFixtures,
+  matchId, initialData, related: relatedFixtures, affiliate,
 }: {
   matchId: string;
   initialData: MatchDetail;
   isLive: boolean;
   related: RelatedFixtures;
+  /** Affiliate-feed prices (FEATURE_AFFILIATE_LIVE_ODDS); absent when off or the match isn't linked: page unchanged. */
+  affiliate?: MatchAffiliateData;
 }) {
   const [data, setData] = useState<MatchDetail>(initialData);
   const status = data.fixture.status ?? "";
@@ -162,6 +170,13 @@ export default function MatchLiveUpdater({
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   const liveActive = LIVE.has(status);
+
+  // Affiliate feed (flag on, linked match only): polled every 20s until kick-off; fresh prices only.
+  const pollFeed = !!affiliate && affiliate.markets.length > 0 && shouldPollFeed(marketPhase, data.fixture.kickoffUtc, nowTick);
+  const feedMarkets = useAffiliateMarkets(matchId, affiliate?.markets ?? null, affiliate?.affiliate ?? "virginbet", pollFeed);
+  const liveFt = affiliate && marketPhase === "PRE" ? freshFullTime(feedMarkets, nowTick) : null;
+  const feedMarket = feedProbs(liveFt);
+  const feedFt = affiliate && liveFt ? { affiliate: affiliate.affiliate, market: liveFt } : null;
 
   // Poll live endpoint every 60s while the match is live; stops once FT/AET/PEN.
   useEffect(() => {
@@ -269,7 +284,8 @@ export default function MatchLiveUpdater({
   // ── market data: EdgeIQ frozen probs; kick-off, now / closing market; Value Signal (pre-match) ──
   const names: Record<Outcome, string> = { home: homeTeam.name, draw: "Draw", away: awayTeam.name };
   const edgeiq = data.prediction?.probs ?? null;
-  const market = marketPhase === "LIVE" ? deVig(liveFeed?.liveOdds) : marketPhase === "OFF" ? null : marketFromBest(oddsRows ?? []);
+  // Pre-match Market now: the feed's margin-free probabilities while fresh, else today's source.
+  const market = marketPhase === "LIVE" ? deVig(liveFeed?.liveOdds) : marketPhase === "OFF" ? null : feedMarket ?? marketFromBest(oddsRows ?? []);
   const kickoffMarket = marketPhase === "LIVE" || marketPhase === "POST" ? deVig(liveFeed?.prematchOdds) : null;
   const valueSignal = (() => {
     if (marketPhase !== "PRE" || !edgeiq || !market) return null;
@@ -448,9 +464,16 @@ export default function MatchLiveUpdater({
           )}
           <MatchOddsTable phase={marketPhase} names={names} edgeiq={edgeiq} kickoff={kickoffMarket} now={market} result={result}
             valueSignal={valueSignal} rows={oddsRows} selected={selected} onSelect={setSelected} compact={hasChart} matchId={matchId} league={fixture.league ?? ""}
-            pick={data.prediction?.pick ?? null} />
+            pick={data.prediction?.pick ?? null} feed={feedFt} marketTip={feedMarket ? FEED_MARKET_TIP : undefined} />
         </div>
-        <BestOddsPanel names={names} phase={marketPhase} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} />
+        <BestOddsPanel names={names} phase={marketPhase} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} feed={feedFt} />
+        {affiliate && marketPhase === "PRE" && (
+          <MoreMarkets markets={moreMarkets(feedMarkets, nowTick)} affiliate={affiliate.affiliate} matchId={matchId} league={fixture.league ?? ""}
+            model={{ probs: edgeiq, lambdas: affiliate.lambdas }} />
+        )}
+        {affiliate?.kickoff && (phase === "LIVE" || phase === "POST") && (
+          <KickoffMarketCard kickoff={affiliate.kickoff} names={names} result={result} edgeiq={edgeiq} />
+        )}
       </section>
 
       {/* ── EVENTS | STATS | RELATED FIXTURES in one row (stats between events and related), the rest below ── */}
