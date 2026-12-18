@@ -52,6 +52,14 @@ export function fakeSampleDb(extra: Record<string, Doc[]> = {}) {
         };
         return cursor;
       },
+      // Only the heartbeat pipeline: [{$match}, {$group: {_id: null, t: {$max: {$toDate: "$field"}}}}].
+      aggregate: (pipeline: Doc[]) => {
+        const match = (pipeline[0]?.$match ?? {}) as Doc;
+        const field = String((((pipeline[1]?.$group as Doc)?.t as Doc)?.$max as Doc)?.$toDate ?? "").replace(/^\$/, "");
+        const ts = (collections[name] ?? []).filter((d) => matches(d, match))
+          .map((d) => new Date(d[field] as string | Date).getTime()).filter(Number.isFinite);
+        return { toArray: async () => (ts.length ? [{ _id: null, t: new Date(Math.max(...ts)) }] : []) };
+      },
     }),
   };
 }

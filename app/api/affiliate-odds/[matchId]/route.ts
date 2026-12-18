@@ -10,7 +10,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { affiliateLiveOddsEnabled } from "@/lib/flags";
-import { getKickoffPrices, getLiveMarkets, getMatchMarkets } from "@/lib/affiliateOdds";
+import { getFeedAsOf, getKickoffPrices, getLiveMarkets, getMatchMarkets } from "@/lib/affiliateOdds";
 import { FRESH_MS, isBettable, toAffiliateId } from "@/lib/affiliateMarket";
 import { goHref } from "@/lib/affiliateDeepLink";
 import { MARKET_TYPE } from "@/lib/affiliateTypes";
@@ -27,10 +27,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ matc
   if (!affiliate) return NextResponse.json({ error: "unknown affiliate" }, { status: 400 });
 
   const now = Date.now();
-  const [live, markets, kickoff] = await Promise.all([
+  const [live, markets, kickoff, feedAsOf] = await Promise.all([
     getLiveMarkets([matchId], { affiliate, now }),
-    getMatchMarkets(matchId, { affiliate }),
+    getMatchMarkets(matchId, { affiliate, now }),
     getKickoffPrices(matchId, { affiliate }),
+    getFeedAsOf(affiliate),
   ]);
 
   const ft = markets?.markets.find((m) => m.marketType === MARKET_TYPE.FULL_TIME) ?? null;
@@ -42,9 +43,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ matc
       affiliate,
       now: new Date(now).toISOString(),
       linked: !!markets, // false = no auto/manual affiliate_event_map row for this match
+      // Feed heartbeat: while under 5 minutes old, every pre-match price counts as current.
+      feedAsOf,
       eventId: markets?.eventId ?? null,
       fullTime: ft && {
         updatedAt: ft.updatedAt,
+        priceChangedAt: ft.priceChangedAt ?? ft.updatedAt,
         ageSeconds,
         // Hidden on lists when older than 15 minutes (lists fall back to the existing odds source).
         fresh: !!live[matchId],

@@ -1,25 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { JAG_PALACE, MILAN_SUNDERLAND, loadSample } from "./helpers/sampleStore";
+import { JAG_PALACE, MILAN_SUNDERLAND } from "./helpers/sampleStore";
+import { fakeSampleDb } from "./helpers/fakeDb";
 
 // unstable_cache needs the Next.js runtime; in tests it is a pass-through.
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn }));
 
-// Minimal fake Db: supports the equality / $in filters mongoAffiliateStore uses.
-const sample = loadSample();
-const collections: Record<string, Record<string, unknown>[]> = {
-  affiliate_event_map: sample.maps as unknown as Record<string, unknown>[],
-  affiliate_markets: sample.markets as unknown as Record<string, unknown>[],
-  affiliate_kickoff_prices: sample.kickoff as unknown as Record<string, unknown>[],
-};
-function matches(doc: Record<string, unknown>, filter: Record<string, unknown>): boolean {
-  return Object.entries(filter).every(([k, v]) =>
-    v && typeof v === "object" && "$in" in (v as object) ? ((v as { $in: unknown[] }).$in).includes(doc[k]) : doc[k] === v);
-}
-const getDb = vi.fn(async () => ({
-  collection: (name: string) => ({
-    find: (filter: Record<string, unknown>) => ({ toArray: async () => (collections[name] ?? []).filter((d) => matches(d, filter)) }),
-  }),
-}));
+const getDb = vi.fn(async () => fakeSampleDb());
 vi.mock("@/lib/data", () => ({ getDb }));
 
 const { getLiveMarkets, getMatchMarkets, getKickoffPrices } = await import("@/lib/affiliateOdds");

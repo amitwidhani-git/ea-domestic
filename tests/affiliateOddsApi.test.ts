@@ -45,7 +45,10 @@ describe("GET /api/affiliate-odds/[matchId]", () => {
     const body = await res.json();
     expect(body).toMatchObject({ linked: true, eventId: JAG_PALACE.eventId, affiliate: "virginbet" });
     expect(body.fullTime.fresh).toBe(true);
-    expect(body.fullTime.ageSeconds).toBe(300);
+    // Feed-alive rule: confirmed at the feed's latest write (another sample market, 4s newer), price last changed at FT_UPDATED.
+    expect(body.fullTime.ageSeconds).toBe(296);
+    expect(body.fullTime.priceChangedAt).toBe(new Date(FT_UPDATED).toISOString());
+    expect(body.feedAsOf).toBe(body.fullTime.updatedAt);
     const palace = body.fullTime.selections.find((s: { side: string }) => s.side === "away");
     expect(palace).toMatchObject({ odds: 1.64, selectionId: "SBTS_2_4434100498", suspended: false });
     expect(palace.goHref).toBe(

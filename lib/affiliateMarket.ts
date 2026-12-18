@@ -37,6 +37,23 @@ export function toAffiliateId(v: unknown): AffiliateId | null {
   return typeof v === "string" && (AFFILIATES as readonly string[]).includes(v) ? (v as AffiliateId) : null;
 }
 
+/**
+ * The value affiliate-feed writes in each document's `affiliate` field, per site
+ * affiliate id. The site's own id (URLs, /go routes, env vars) stays "livescorebet";
+ * only the database reads use the feed's key.
+ */
+export const FEED_AFFILIATE_KEY: Record<AffiliateId, string> = { virginbet: "virginbet", livescorebet: "lsbet_uk" };
+
+export function feedKey(affiliate: AffiliateId): string {
+  return FEED_AFFILIATE_KEY[affiliate];
+}
+
+/** A document's `affiliate` value (feed key or site id) -> site affiliate id. */
+export function fromFeedAffiliate(v: unknown): AffiliateId | null {
+  const site = (Object.keys(FEED_AFFILIATE_KEY) as AffiliateId[]).find((a) => FEED_AFFILIATE_KEY[a] === v);
+  return site ?? toAffiliateId(v);
+}
+
 /** BSON Date or ISO-ish string -> ISO string (UTC, ms precision); null if unparseable. */
 export function toIso(d: DateLike | null | undefined): string | null {
   if (d == null) return null;
@@ -84,7 +101,7 @@ export function normaliseMarket(
   raw: Omit<RawMarket, "updatedAt"> & { updatedAt?: DateLike },
   fallbackUpdatedAt: string | null = null,
 ): FeedMarket | null {
-  const affiliate = toAffiliateId(raw.affiliate);
+  const affiliate = fromFeedAffiliate(raw.affiliate);
   const updatedAt = toIso(raw.updatedAt) ?? fallbackUpdatedAt;
   if (!affiliate || !updatedAt || !Array.isArray(raw.selections)) return null;
   const suspended = !!raw.suspended;
@@ -101,7 +118,7 @@ export function normaliseMarket(
 }
 
 export function normaliseKickoffPrices(raw: RawKickoffPrices): FeedKickoffPrices | null {
-  const affiliate = toAffiliateId(raw.affiliate);
+  const affiliate = fromFeedAffiliate(raw.affiliate);
   const takenAt = toIso(raw.takenAt);
   if (!affiliate || !takenAt || !Array.isArray(raw.markets)) return null;
   return {
@@ -135,6 +152,29 @@ export function isFresh(updatedAt: string | null | undefined, nowMs: number, max
   if (!updatedAt) return false;
   const t = Date.parse(updatedAt);
   return Number.isFinite(t) && nowMs - t <= maxAgeMs;
+}
+
+/**
+ * Feed-alive rule. affiliate-feed only rewrites a market when one of its prices
+ * changes, so `updatedAt` is "last price change", not "last confirmed". While
+ * the feed as a whole has written something within FEED_ALIVE_MS, every
+ * pre-match price it holds is current; if the feed goes quiet, none is.
+ */
+export const FEED_ALIVE_MS = 5 * 60 * 1000;
+
+export function isFeedAlive(asOf: string | null | undefined, nowMs: number): boolean {
+  return isFresh(asOf, nowMs, FEED_ALIVE_MS);
+}
+
+/**
+ * Re-stamps a market (or Full Time prices) as confirmed at `asOf`, the feed's
+ * latest write, when the feed is alive; the original time is kept as
+ * `priceChangedAt`. Otherwise returned unchanged, so the 15-minute freshness
+ * check hides it once its own price is older than that.
+ */
+export function confirmedAsOf<T extends { updatedAt: string; priceChangedAt?: string }>(m: T, asOf: string | null | undefined, nowMs: number): T {
+  if (!asOf || !isFeedAlive(asOf, nowMs) || Date.parse(asOf) <= Date.parse(m.updatedAt)) return m;
+  return { ...m, updatedAt: asOf, priceChangedAt: m.priceChangedAt ?? m.updatedAt };
 }
 
 /** The prices if still fresh, else null so the caller falls back to the existing odds source. */

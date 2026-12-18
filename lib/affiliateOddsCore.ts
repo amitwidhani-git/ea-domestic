@@ -7,6 +7,7 @@
  * eventId -> markets. No name matching.
  */
 import {
+  fromFeedAffiliate,
   isUsableMapping,
   normaliseKickoffPrices,
   normaliseMarket,
@@ -97,6 +98,6 @@ export async function loadKickoffPrices(store: AffiliateStore, matchId: string, 
   const eventId = resolveEventIds(await store.findMappings([matchId], affiliate), [matchId]).get(matchId);
   if (!eventId) return null;
   const docs = await store.findKickoffPrices([eventId], affiliate);
-  const doc = docs.find((d) => d.eventId === eventId && d.affiliate === affiliate);
+  const doc = docs.find((d) => d.eventId === eventId && fromFeedAffiliate(d.affiliate) === affiliate);
   return doc ? normaliseKickoffPrices(doc) : null;
 }

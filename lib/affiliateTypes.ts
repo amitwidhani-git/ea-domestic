@@ -85,8 +85,10 @@ export interface FeedMarket {
   marketType: string;
   name: string;
   suspended: boolean;
-  /** ISO string. */
+  /** ISO string: when the prices were last known current (see confirmedAsOf). */
   updatedAt: string;
+  /** ISO string: when a price in this market last changed, when that differs from updatedAt. */
+  priceChangedAt?: string;
   selections: FeedSelection[];
 }
 
@@ -105,6 +107,7 @@ export interface FeedMatchPrices {
   eventId: string;
   marketType: string;
   updatedAt: string;
+  priceChangedAt?: string;
   suspended: boolean;
   outcomes: Partial<Record<Side, FeedSelection>>;
 }

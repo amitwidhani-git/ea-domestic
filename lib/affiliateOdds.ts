@@ -14,7 +14,7 @@ import { unstable_cache } from "next/cache";
 import type { Db } from "mongodb";
 import { getDb } from "./data";
 import { affiliateLiveOddsEnabled } from "./flags";
-import { freshOrNull, toIso, USABLE_MAP_STATUSES } from "./affiliateMarket";
+import { confirmedAsOf, feedKey, freshOrNull, toIso, USABLE_MAP_STATUSES } from "./affiliateMarket";
 import { applyFeedToSignals, type BaselineOdds } from "./affiliateSignals";
 import type { EvSignal } from "./types";
 import { parseLambdas, type Lambdas } from "./modelMarkets";
@@ -37,20 +37,20 @@ export function mongoAffiliateStore(d: Db): AffiliateStore {
     findMappings: (matchIds, affiliate) =>
       d.collection<RawEventMap>("affiliate_event_map")
         .find(
-          { affiliate, matchId: { $in: matchIds }, status: { $in: [...USABLE_MAP_STATUSES] } },
+          { affiliate: feedKey(affiliate), matchId: { $in: matchIds }, status: { $in: [...USABLE_MAP_STATUSES] } },
           { projection: { _id: 0, affiliate: 1, brand: 1, eventId: 1, matchId: 1, status: 1, confidence: 1 } },
         )
         .toArray(),
     findMarkets: (eventIds, affiliate, marketTypes) =>
       d.collection<RawMarket>("affiliate_markets")
         .find(
-          { affiliate, eventId: { $in: eventIds }, marketType: { $in: marketTypes } },
+          { affiliate: feedKey(affiliate), eventId: { $in: eventIds }, marketType: { $in: marketTypes } },
           { projection: { _id: 0, affiliate: 1, brand: 1, marketId: 1, eventId: 1, marketType: 1, name: 1, suspended: 1, updatedAt: 1, selections: 1 } },
         )
         .toArray(),
     findKickoffPrices: (eventIds, affiliate) =>
       d.collection<RawKickoffPrices>("affiliate_kickoff_prices")
-        .find({ affiliate, eventId: { $in: eventIds } }, { projection: { _id: 0 } })
+        .find({ affiliate: feedKey(affiliate), eventId: { $in: eventIds } }, { projection: { _id: 0 } })
         .toArray(),
   };
 }
@@ -80,6 +80,33 @@ const cachedKickoffPrices = unstable_cache(
 );
 
 /**
+ * The feed's latest write for an affiliate (any market, in play included): its
+ * heartbeat for the feed-alive rule (lib/affiliateMarket confirmedAsOf).
+ * updatedAt may be a BSON Date or an ISO string, so it is converted before $max.
+ */
+async function loadFeedAsOf(affiliate: AffiliateId): Promise<string | null> {
+  const d = await getDb();
+  const [row] = await d
+    .collection("affiliate_markets")
+    .aggregate([{ $match: { affiliate: feedKey(affiliate) } }, { $group: { _id: null, t: { $max: { $toDate: "$updatedAt" } } } }])
+    .toArray();
+  return toIso(row?.t as DateLike | undefined);
+}
+
+const cachedFeedAsOf = unstable_cache(loadFeedAsOf, ["affiliate-feed-asof-v1"], { revalidate: 15 });
+
+/** Heartbeat, or null on error (then each price's own time applies). */
+export async function getFeedAsOf(affiliate: AffiliateId = DEFAULT_AFFILIATE): Promise<string | null> {
+  if (!affiliateLiveOddsEnabled()) return null;
+  try {
+    return await cachedFeedAsOf(affiliate);
+  } catch (err) {
+    console.error("affiliate getFeedAsOf failed:", err);
+    return null;
+  }
+}
+
+/**
  * Fresh Full Time prices per match, keyed by matchId. Stale prices (over 15
  * minutes old) are left out, so callers fall back to the existing odds source.
  * Empty when the flag is off or on any read error (never breaks a page).
@@ -92,10 +119,11 @@ export async function getLiveMarkets(
   const now = opts.now ?? Date.now();
   try {
     const sortedIds = [...new Set(matchIds)].sort(); // stable cache key regardless of caller order
-    const rows = await cachedLiveMarkets(sortedIds, opts.affiliate ?? DEFAULT_AFFILIATE);
+    const affiliate = opts.affiliate ?? DEFAULT_AFFILIATE;
+    const [rows, asOf] = await Promise.all([cachedLiveMarkets(sortedIds, affiliate), getFeedAsOf(affiliate)]);
     const out: Record<string, FeedMatchPrices> = {};
     for (const r of rows) {
-      const fresh = freshOrNull(r, now);
+      const fresh = freshOrNull(confirmedAsOf(r, asOf, now), now);
       if (fresh) out[r.matchId] = fresh;
     }
     return out;
@@ -106,13 +134,17 @@ export async function getLiveMarkets(
 }
 
 /**
- * Every kept market for one match. Freshness is left to the caller: the match
- * page shows a time on every price and decides per phase what to hide.
+ * Every kept market for one match, re-stamped by the feed-alive rule (confirmedAsOf).
+ * Freshness is left to the caller: the match page shows a time on every price and
+ * decides per phase what to hide.
  */
-export async function getMatchMarkets(matchId: string, opts: { affiliate?: AffiliateId } = {}): Promise<MatchMarkets | null> {
+export async function getMatchMarkets(matchId: string, opts: { affiliate?: AffiliateId; now?: number } = {}): Promise<MatchMarkets | null> {
   if (!affiliateLiveOddsEnabled() || !matchId) return null;
   try {
-    return await cachedMatchMarkets(matchId, opts.affiliate ?? DEFAULT_AFFILIATE);
+    const affiliate = opts.affiliate ?? DEFAULT_AFFILIATE;
+    const [mm, asOf] = await Promise.all([cachedMatchMarkets(matchId, affiliate), getFeedAsOf(affiliate)]);
+    const now = opts.now ?? Date.now();
+    return mm && { ...mm, markets: mm.markets.map((m) => confirmedAsOf(m, asOf, now)) };
   } catch (err) {
     console.error("affiliate getMatchMarkets failed:", err);
     return null;
@@ -144,7 +176,7 @@ export async function listLinkedEvents(opts: { affiliate?: AffiliateId; now?: nu
   const d = await getDb();
   // startTime is a BSON Date per the brief; also accept ISO strings in case a writer stores them that way.
   const filter = {
-    affiliate: opts.affiliate ?? DEFAULT_AFFILIATE,
+    affiliate: feedKey(opts.affiliate ?? DEFAULT_AFFILIATE),
     $or: [
       { startTime: { $gte: from, $lte: to } },
       { startTime: { $gte: from.toISOString(), $lte: to.toISOString() } },
@@ -200,7 +232,7 @@ async function loadBaselines(reqs: BaselineRequest[], affiliate: AffiliateId): P
   const rows = await d
     .collection("affiliate_odds_history")
     .find(
-      { affiliate, selectionId: { $in: selIds }, $or: [{ ts: { $lte: latest } }, { ts: { $lte: latest.toISOString() } }] },
+      { affiliate: feedKey(affiliate), selectionId: { $in: selIds }, $or: [{ ts: { $lte: latest } }, { ts: { $lte: latest.toISOString() } }] },
       { projection: { _id: 0, selectionId: 1, odds: 1, suspended: 1, ts: 1 } },
     )
     .sort({ ts: -1 })
