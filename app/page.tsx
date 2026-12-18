@@ -8,6 +8,7 @@ import RecentResultsTicker from "@/components/RecentResultsTicker";
 import GameTeaser from "@/components/game/GameTeaser";
 import { getEvSignals, getStats, getArticles, getLiveMatches } from "@/lib/data";
 import { getResults } from "@/lib/results";
+import { withAffiliateOdds } from "@/lib/affiliateOdds";
 import { getRecordStats } from "@/lib/trackRecord";
 import { LEAGUE_CODES } from "@/lib/leagues";
 
@@ -35,7 +36,8 @@ function TrustCell({ title, body, icon }: { title: string; body: string; icon: R
 
 export default async function HomePage() {
   const [signals, stats, articles, liveMatches, recentResultsData, recordStats] = await Promise.all([
-    getEvSignals(), getStats(), getArticles(), getLiveMatches(), getResults({ limit: 12 }), getRecordStats(),
+    // Live affiliate prices (FEATURE_AFFILIATE_LIVE_ODDS); returns the list unchanged when off.
+    getEvSignals().then((s) => withAffiliateOdds(s)), getStats(), getArticles(), getLiveMatches(), getResults({ limit: 12 }), getRecordStats(),
   ]);
 
   // getEvSignals() already returns one card per match — group by league/cup
