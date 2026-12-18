@@ -172,9 +172,11 @@ export default function MatchLiveUpdater({
   const liveActive = LIVE.has(status);
 
   // Affiliate feed (flag on, linked match only): polled every 20s until kick-off; fresh prices only.
-  const pollFeed = !!affiliate && affiliate.markets.length > 0 && shouldPollFeed(marketPhase, data.fixture.kickoffUtc, nowTick);
+  // Pre-match by the clock too: if the status lags after kick-off, feed prices (now in-play) are not shown as pre-match.
+  const feedPreMatch = !!affiliate && shouldPollFeed(marketPhase, data.fixture.kickoffUtc, nowTick);
+  const pollFeed = feedPreMatch && affiliate!.markets.length > 0;
   const feedMarkets = useAffiliateMarkets(matchId, affiliate?.markets ?? null, affiliate?.affiliate ?? "virginbet", pollFeed);
-  const liveFt = affiliate && marketPhase === "PRE" ? freshFullTime(feedMarkets, nowTick) : null;
+  const liveFt = feedPreMatch ? freshFullTime(feedMarkets, nowTick) : null;
   const feedMarket = feedProbs(liveFt);
   const feedFt = affiliate && liveFt ? { affiliate: affiliate.affiliate, market: liveFt } : null;
 
@@ -467,11 +469,11 @@ export default function MatchLiveUpdater({
             pick={data.prediction?.pick ?? null} feed={feedFt} marketTip={feedMarket ? FEED_MARKET_TIP : undefined} />
         </div>
         <BestOddsPanel names={names} phase={marketPhase} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} feed={feedFt} />
-        {affiliate && marketPhase === "PRE" && (
+        {affiliate && feedPreMatch && (
           <MoreMarkets markets={moreMarkets(feedMarkets, nowTick)} affiliate={affiliate.affiliate} matchId={matchId} league={fixture.league ?? ""}
             model={{ probs: edgeiq, lambdas: affiliate.lambdas }} />
         )}
-        {affiliate?.kickoff && (phase === "LIVE" || phase === "POST") && (
+        {affiliate?.kickoff && !feedPreMatch && marketPhase !== "OFF" && (
           <KickoffMarketCard kickoff={affiliate.kickoff} names={names} result={result} edgeiq={edgeiq} />
         )}
       </section>

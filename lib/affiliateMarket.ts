@@ -125,8 +125,11 @@ export function normaliseKickoffPrices(raw: RawKickoffPrices): FeedKickoffPrices
     affiliate,
     eventId: String(raw.eventId),
     takenAt,
-    // Frozen copies are stamped with takenAt: that is when these prices applied.
-    markets: raw.markets.map((m) => normaliseMarket(m, takenAt)).filter((m): m is FeedMarket => m !== null),
+    // Frozen copies are stamped with takenAt: that is when these prices applied. The
+    // feed writes `affiliate` on the parent document only, so markets inherit it.
+    markets: raw.markets
+      .map((m) => normaliseMarket({ ...m, affiliate: m.affiliate ?? raw.affiliate, brand: m.brand ?? raw.brand }, takenAt))
+      .filter((m): m is FeedMarket => m !== null),
   };
 }
 

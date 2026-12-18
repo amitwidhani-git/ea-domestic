@@ -75,7 +75,7 @@ const cachedMatchMarkets = unstable_cache(
 const cachedKickoffPrices = unstable_cache(
   async (matchId: string, affiliate: AffiliateId): Promise<FeedKickoffPrices | null> =>
     loadKickoffPrices(mongoAffiliateStore(await getDb()), matchId, affiliate),
-  ["affiliate-kickoff-prices-v1"],
+  ["affiliate-kickoff-prices-v2"],
   { revalidate: 3600 },
 );
 

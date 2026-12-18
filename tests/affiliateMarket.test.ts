@@ -157,3 +157,16 @@ describe("readers over the sample data", () => {
     expect((await loadLiveMarkets(memoryStore(), [JAG_PALACE.matchId], "livescorebet")).size).toBe(0);
   });
 });
+
+describe("kick-off prices as the live feed writes them", () => {
+  it("markets without their own affiliate field inherit the parent document's", async () => {
+    const { normaliseKickoffPrices } = await import("@/lib/affiliateMarket");
+    const { loadSample } = await import("./helpers/sampleStore");
+    const raw = loadSample().kickoff[0];
+    const stripped = { ...raw, affiliate: "lsbet_uk", markets: raw.markets.map(({ affiliate: _a, brand: _b, ...m }) => m) };
+    const k = normaliseKickoffPrices(stripped)!;
+    expect(k.affiliate).toBe("livescorebet");
+    expect(k.markets.length).toBe(raw.markets.length);
+    expect(k.markets.every((m) => m.affiliate === "livescorebet")).toBe(true);
+  });
+});

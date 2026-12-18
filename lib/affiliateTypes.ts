@@ -55,8 +55,8 @@ export interface RawKickoffPrices {
   brand: string;
   eventId: string;
   takenAt: DateLike;
-  /** Same shape as affiliate_markets docs; updatedAt may be absent on frozen copies. */
-  markets: Array<Omit<RawMarket, "updatedAt"> & { updatedAt?: DateLike }>;
+  /** Same shape as affiliate_markets docs; affiliate/brand/updatedAt may be absent on frozen copies. */
+  markets: Array<Omit<RawMarket, "updatedAt" | "affiliate" | "brand"> & { updatedAt?: DateLike; affiliate?: string; brand?: string }>;
 }
 
 // ---------------------------------------------------------------- normalised
