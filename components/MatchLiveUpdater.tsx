@@ -328,7 +328,8 @@ export default function MatchLiveUpdater({
     .filter((k) => k !== "stats" || !!data.stats);
   const order: SectionKey[] = ["odds", ...leftKeys, ...belowKeys];
   const orderKey = order.join(",");
-  const sectionLabel = (k: SectionKey) => (k === "preview" && phase === "POST" ? "Result and preview" : SECTION_LABEL[k]);
+  // Once the full report is live it already covers the result, so this section reverts to "Preview".
+  const sectionLabel = (k: SectionKey) => (k === "preview" && phase === "POST" && !report ? "Result and preview" : SECTION_LABEL[k]);
   const node: Record<Exclude<SectionKey, "odds">, React.ReactNode> = {
     events: <MatchFeed events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} />,
     lineups: data.lineups ? <LineupsModule lineups={data.lineups} events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} /> : null,

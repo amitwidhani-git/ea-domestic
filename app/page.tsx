@@ -6,10 +6,12 @@ import TopPromoCarousel from "@/components/TopPromoCarousel";
 import VirginBetPromo from "@/components/VirginBetPromo";
 import RecentResultsTicker from "@/components/RecentResultsTicker";
 import GameTeaser from "@/components/game/GameTeaser";
+import MatchTeaser, { linkText } from "@/components/match/MatchTeaser";
 import { getEvSignals, getStats, getArticles, getLiveMatches } from "@/lib/data";
 import { getResults } from "@/lib/results";
 import { withAffiliateOdds } from "@/lib/affiliateOdds";
 import { getRecordStats } from "@/lib/trackRecord";
+import { getLatestReportTeasers } from "@/lib/matchReports/data";
 import { LEAGUE_CODES } from "@/lib/leagues";
 
 // Display order for grouping the best upcoming edges by competition.
@@ -35,9 +37,10 @@ function TrustCell({ title, body, icon }: { title: string; body: string; icon: R
 }
 
 export default async function HomePage() {
-  const [signals, stats, articles, liveMatches, recentResultsData, recordStats] = await Promise.all([
+  const [signals, stats, articles, liveMatches, recentResultsData, recordStats, latestReports] = await Promise.all([
     // Live affiliate prices (FEATURE_AFFILIATE_LIVE_ODDS); returns the list unchanged when off.
     getEvSignals().then((s) => withAffiliateOdds(s)), getStats(), getArticles(), getLiveMatches(), getResults({ limit: 12 }), getRecordStats(),
+    getLatestReportTeasers(4),
   ]);
 
   // getEvSignals() already returns one card per match — group by league/cup
@@ -175,6 +178,18 @@ export default async function HomePage() {
                   <p className="mt-1.5 font-body text-[13px] leading-relaxed text-muted">{a.summary}</p>
                   <div className="mt-2 font-body text-xs text-muted">{a.published_at.slice(0, 10)}</div>
                 </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ── LATEST REPORTS ── */}
+        {latestReports.length > 0 && (
+          <section>
+            <h2 className="mb-3 font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Latest Reports</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {latestReports.map((item) => (
+                <MatchTeaser key={item._id} item={item} label={linkText(item.home, item.away, item.score)} />
               ))}
             </div>
           </section>

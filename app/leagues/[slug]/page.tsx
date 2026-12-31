@@ -5,9 +5,11 @@ import { cache } from "react";
 import ProbBar from "@/components/ProbBar";
 import TopPromoCarousel from "@/components/TopPromoCarousel";
 import BetwayPromo from "@/components/BetwayPromo";
+import MatchTeaser, { linkText } from "@/components/match/MatchTeaser";
 import { getDb, getFixtures } from "@/lib/data";
 import { LEAGUES, leagueFromSlug, leagueHubPath, type League } from "@/lib/leagues";
 import { seoTeamName, ukDay } from "@/lib/seo";
+import { getRecentReports } from "@/lib/matchReports/data";
 
 // League hub: one indexable page per competition ("Premier League Predictions"),
 // listing this week's fixtures with EdgeIQ probabilities and every team in the
@@ -24,12 +26,15 @@ const loadHub = cache(async (league: League) => {
   // Quiet week (international break, cup gap): show the next fixtures instead of an empty page.
   const fixtures = thisWeek.length > 0 ? thisWeek : all.slice(0, 10);
   const d = await getDb();
-  const teams = await d
-    .collection("teams")
-    .find({ league }, { projection: { _id: 1, name: 1 } })
-    .sort({ name: 1 })
-    .toArray();
-  return { fixtures, isThisWeek: thisWeek.length > 0, total: all.length, teams: teams.map((t) => ({ id: String(t._id), name: String(t.name) })) };
+  const [teams, recentReports] = await Promise.all([
+    d.collection("teams").find({ league }, { projection: { _id: 1, name: 1 } }).sort({ name: 1 }).toArray(),
+    getRecentReports({ league }, 5),
+  ]);
+  return {
+    fixtures, isThisWeek: thisWeek.length > 0, total: all.length,
+    teams: teams.map((t) => ({ id: String(t._id), name: String(t.name) })),
+    recentReports,
+  };
 });
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
@@ -59,7 +64,7 @@ export default async function LeagueHubPage({ params }: { params: Promise<{ slug
   const league = leagueFromSlug(slug);
   if (!league) notFound();
   const meta = LEAGUES[league];
-  const { fixtures, isThisWeek, teams } = await loadHub(league);
+  const { fixtures, isThisWeek, teams, recentReports } = await loadHub(league);
 
   // Group fixtures by UK day, keeping kick-off order.
   const days: { day: string; items: typeof fixtures }[] = [];
@@ -136,6 +141,19 @@ export default async function LeagueHubPage({ params }: { params: Promise<{ slug
           ))
         )}
       </section>
+
+      {recentReports.length > 0 && (
+        <section aria-labelledby="reports-heading" className="space-y-3">
+          <h2 id="reports-heading" className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+            Recent {meta.name} reports
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {recentReports.map((item) => (
+              <MatchTeaser key={item._id} item={item} label={linkText(item.home, item.away, item.score)} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {teams.length > 0 && (
         <section aria-labelledby="teams-heading" className="space-y-3">

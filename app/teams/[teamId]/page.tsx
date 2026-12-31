@@ -8,11 +8,13 @@ import ProbBar from "@/components/ProbBar";
 import FrozenStamp from "@/components/FrozenStamp";
 import VirginBetPromo from "@/components/VirginBetPromo";
 import Bet247Promo from "@/components/Bet247Promo";
+import MatchTeaser, { linkText } from "@/components/match/MatchTeaser";
 import type { League } from "@/lib/types";
 import { deriveInjurySeverity, type InjurySeverity } from "@/lib/injuries";
 import { decodeParam } from "@/lib/decodeParam";
 import { cache } from "react";
 import { seoTeamName, pct, ukDay } from "@/lib/seo";
+import { getRecentReports } from "@/lib/matchReports/data";
 
 export const dynamic = "force-dynamic";
 
@@ -285,11 +287,12 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
   const team = await getTeamOnce(teamId);
   if (!team) notFound();
 
-  const [news, fixtures, ratings, injuries] = await Promise.all([
+  const [news, fixtures, ratings, injuries, recentReports] = await Promise.all([
     getClubNews(teamId),
     getUpcomingOnce(teamId),
     getModelRatings(teamId),
     getInjuries(teamId),
+    getRecentReports({ teamId }, 5),
   ]);
 
   return (
@@ -369,6 +372,18 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
           </div>
         )}
       </section>
+
+      {/* ── RECENT REPORTS ───────────────────────────────────────── */}
+      {recentReports.length > 0 && (
+        <section>
+          <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Recent Reports</h2>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {recentReports.map((item) => (
+              <MatchTeaser key={item._id} item={item} label={linkText(item.home, item.away, item.score)} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ── SQUAD ABSENCES ───────────────────────────────────────── */}
       <section>

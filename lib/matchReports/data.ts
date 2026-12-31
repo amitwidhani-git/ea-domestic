@@ -8,6 +8,8 @@ import type { Document } from "mongodb";
 import { getDb } from "@/lib/data";
 import { pct } from "@/lib/seo";
 import type { Fixture } from "@/lib/types";
+import type { League } from "@/lib/leagues";
+import { TEASER_FIELDS, type TeaserItem } from "@/components/match/MatchTeaser";
 import type { DayBoardData, NextMatch, StoredReport } from "./types";
 import type { StoredPreview } from "./previewTypes";
 
@@ -122,4 +124,98 @@ export async function buildNextMatches(
 export async function getLatestDayBoard(): Promise<DayBoardData | null> {
   const db = await getDb();
   return db.collection<DayBoardData>("match_report_days").findOne({}, { sort: { _id: -1 } });
+}
+
+/** Batched `MatchTeaser` lookup for a page that already knows its own matchIds (one query, not one per row). */
+export async function getTeaserMap(matchIds: string[]): Promise<Map<string, TeaserItem>> {
+  if (matchIds.length === 0) return new Map();
+  const db = await getDb();
+  const items = await db
+    .collection<TeaserItem>("match_reports")
+    .find({ _id: { $in: matchIds as never[] }, status: "published" }, { projection: TEASER_FIELDS })
+    .toArray();
+  return new Map(items.map((i) => [i._id, i]));
+}
+
+/** Decorates a `getResults()` response with a `teasers` map keyed by matchId, for pages/routes
+ *  that list results and want report links without changing lib/results.ts itself. */
+export async function attachTeasers<T extends { results: { matchId: string }[] }>(
+  data: T
+): Promise<T & { teasers: Record<string, TeaserItem> }> {
+  const map = await getTeaserMap(data.results.map((r) => r.matchId));
+  return { ...data, teasers: Object.fromEntries(map) };
+}
+
+export interface HomeReportTeaser extends TeaserItem {
+  home: string;
+  away: string;
+  score: string;
+}
+
+/** Most recently published reports, for the homepage's "Latest reports" row. */
+export async function getLatestReportTeasers(limit = 4): Promise<HomeReportTeaser[]> {
+  const db = await getDb();
+  const docs = await db
+    .collection<Document>("match_reports")
+    .find(
+      { status: "published" },
+      { projection: { "report.verdict": 1, dateModified: 1, "analysis.home": 1, "analysis.away": 1, score: 1 } }
+    )
+    .sort({ dateModified: -1 })
+    .limit(limit)
+    .toArray();
+  return docs.map((d) => ({
+    _id: String(d._id),
+    report: d.report as { verdict?: string } | undefined,
+    home: (d.analysis?.home as string | undefined) ?? "",
+    away: (d.analysis?.away as string | undefined) ?? "",
+    score: (d.score as string | undefined) ?? "",
+  }));
+}
+
+export interface RecentReportTeaser extends TeaserItem {
+  matchId: string;
+  home: string;
+  away: string;
+  score: string;
+}
+
+/** Recently published reports for one league or one team — league/team pages' "Recent reports" section.
+ *  Over-fetches finished matches since not every one has a published report yet. */
+export async function getRecentReports(filter: { league?: League; teamId?: string }, limit = 5): Promise<RecentReportTeaser[]> {
+  const db = await getDb();
+  const matchFilter: Document = { status: "FINISHED" };
+  if (filter.league) matchFilter.league = filter.league;
+  if (filter.teamId) matchFilter.$or = [{ homeTeamId: filter.teamId }, { awayTeamId: filter.teamId }];
+
+  const matches = await db
+    .collection<Document>("matches")
+    .find(matchFilter, { projection: { homeTeamId: 1, awayTeamId: 1, score: 1, kickoffUtc: 1 } })
+    .sort({ kickoffUtc: -1 })
+    .limit(limit * 3)
+    .toArray();
+  if (matches.length === 0) return [];
+
+  const matchIds = matches.map((m) => String(m._id));
+  const teaserMap = await getTeaserMap(matchIds);
+  if (teaserMap.size === 0) return [];
+
+  const teamIds = [...new Set(matches.flatMap((m) => [m.homeTeamId, m.awayTeamId]))];
+  const teamDocs = await db.collection<Document>("teams").find({ _id: { $in: teamIds as never[] } }, { projection: { name: 1 } }).toArray();
+  const teamName = new Map(teamDocs.map((t) => [String(t._id), String(t.name)]));
+
+  return matches
+    .filter((m) => teaserMap.has(String(m._id)))
+    .slice(0, limit)
+    .map((m) => {
+      const teaser = teaserMap.get(String(m._id))!;
+      const score = m.score ? `${m.score.home}-${m.score.away}` : "";
+      return {
+        ...teaser,
+        matchId: String(m._id),
+        home: teamName.get(String(m.homeTeamId)) ?? "",
+        away: teamName.get(String(m.awayTeamId)) ?? "",
+        score,
+      };
+    });
 }
