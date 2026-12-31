@@ -13,6 +13,9 @@ import VirginBetPromo from "@/components/VirginBetPromo";
 import { affiliateLiveOddsEnabled } from "@/lib/flags";
 import { getKickoffPrices, getMatchMarkets, getPredictionLambdas } from "@/lib/affiliateOdds";
 import type { MatchAffiliateData } from "@/lib/affiliateMatch";
+import { buildNextMatches, getPublishedPreview, getPublishedReport } from "@/lib/matchReports/data";
+import { reportMetadata } from "@/lib/matchReports/seo";
+import type { StoredReport } from "@/lib/matchReports/types";
 
 /** Affiliate-feed prices for the match page (FEATURE_AFFILIATE_LIVE_ODDS); undefined when off or not linked. */
 async function loadAffiliate(matchId: string): Promise<MatchAffiliateData | undefined> {
@@ -40,27 +43,45 @@ function matchSeo(d: MatchDetail) {
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ matchId: string }> }): Promise<Metadata> {
-  const { matchId } = await params;
-  const d = await getMatchDetail(decodeParam(matchId));
+  const { matchId: rawMatchId } = await params;
+  const matchId = decodeParam(rawMatchId);
+  const [d, report, preview] = await Promise.all([getMatchDetail(matchId), getPublishedReport(matchId), getPublishedPreview(matchId)]);
   if (!d) return {};
   const { home, away, comp, day, fav } = matchSeo(d);
   const title = [`${home} vs ${away} Prediction`, [comp, day].filter(Boolean).join(" ")].filter(Boolean).join(": ");
   const description = fav
     ? `EdgeIQ gives ${fav[0]} ${pct(fav[1])}% to win. Probabilities, form and value vs the odds, logged before kick-off.`
     : `${home} vs ${away} prediction from EdgeIQ: probabilities, form and value vs the odds, logged before kick-off.`;
-  return {
+  const base: Metadata = {
     title,
     description,
-    alternates: { canonical: `/matches/${d.fixture.matchId}` },
+    alternates: { canonical: `https://www.edgeanalysts.com/matches/${d.fixture.matchId}` },
     openGraph: { title: `${title} | Edge Analysts`, description },
     twitter: { card: "summary_large_image", title: `${title} | Edge Analysts`, description },
   };
+  // reportMetadata() expects StoredReport's real Date fields; getPublishedReport() converts
+  // them to ISO strings for client-component safety, so they're reconstructed for this
+  // server-only call — never sent to the browser.
+  if (report) {
+    // reportMetadata() only reads status/report/title/datePublished/dateModified, so the
+    // fields the client-safe projection drops (reasons/angle/factsHash) are never touched.
+    const forMeta = { ...report, datePublished: report.datePublished ? new Date(report.datePublished) : null, dateModified: new Date(report.dateModified) } as unknown as StoredReport;
+    const repMeta = reportMetadata(forMeta);
+    if (repMeta) return { ...base, ...repMeta };
+  }
+  if (preview?.report?.metaDescription) {
+    const d2 = preview.report.metaDescription;
+    return { ...base, description: d2, openGraph: { ...base.openGraph, description: d2 }, twitter: { ...base.twitter, description: d2 } };
+  }
+  return base;
 }
 
 export default async function MatchPage({ params }: { params: Promise<{ matchId: string }> }) {
   const { matchId: rawMatchId } = await params;
   const matchId = decodeParam(rawMatchId);
-  const [detail, affiliate] = await Promise.all([getMatchDetail(matchId), loadAffiliate(matchId)]);
+  const [detail, affiliate, report, preview] = await Promise.all([
+    getMatchDetail(matchId), loadAffiliate(matchId), getPublishedReport(matchId), getPublishedPreview(matchId),
+  ]);
   if (!detail) notFound();
 
   const isLive = detail.fixture.status === "LIVE";
@@ -74,6 +95,8 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
     homeNext,
     awayNext,
   };
+  const next = report ? await buildNextMatches(homeNext, awayNext, detail.homeTeam.id, detail.awayTeam.id) : undefined;
+  const reportUrl = `https://www.edgeanalysts.com/matches/${detail.fixture.matchId}`;
 
   const { home, away, comp } = matchSeo(detail);
   const eventSchema = {
@@ -95,9 +118,12 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
       <TopPromoCarousel />
       <BackLink fallbackHref="/insights" />
       {/* SEO: one H1 per page. Visually hidden so the existing match header is unchanged. */}
-      <h1 className="sr-only">{home} vs {away} Prediction</h1>
+      <h1 className="sr-only">{report?.h1 ?? `${home} vs ${away} Prediction`}</h1>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventSchema).replace(/</g, "\\u003c") }} />
-      <MatchLiveUpdater matchId={matchId} initialData={detail} isLive={isLive} related={related} affiliate={affiliate} />
+      <MatchLiveUpdater
+        matchId={matchId} initialData={detail} isLive={isLive} related={related} affiliate={affiliate}
+        report={report} preview={preview} reportUrl={reportUrl} next={next}
+      />
       <VirginBetPromo />
     </div>
   );

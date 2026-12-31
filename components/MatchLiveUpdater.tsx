@@ -21,6 +21,10 @@ import MoreMarkets from "@/components/MoreMarkets";
 import KickoffMarketCard from "@/components/KickoffMarketCard";
 import { useAffiliateMarkets } from "@/components/useAffiliateMarkets";
 import { feedProbs, freshFullTime, moreMarkets, shouldPollFeed, type MatchAffiliateData } from "@/lib/affiliateMatch";
+import type { ClientPreview, ClientReport } from "@/lib/matchReports/data";
+import type { NextMatch } from "@/lib/matchReports/types";
+import MatchReport from "@/components/match/MatchReport";
+import MatchPreview from "@/components/match/MatchPreview";
 
 const FEED_MARKET_TIP = "The bookmaker's own probability with its margin removed";
 
@@ -145,7 +149,7 @@ function num(v: number | string | null | undefined): number {
   return 0;
 }
 export default function MatchLiveUpdater({
-  matchId, initialData, related: relatedFixtures, affiliate,
+  matchId, initialData, related: relatedFixtures, affiliate, report, preview, reportUrl, next,
 }: {
   matchId: string;
   initialData: MatchDetail;
@@ -153,6 +157,11 @@ export default function MatchLiveUpdater({
   related: RelatedFixtures;
   /** Affiliate-feed prices (FEATURE_AFFILIATE_LIVE_ODDS); absent when off or the match isn't linked: page unchanged. */
   affiliate?: MatchAffiliateData;
+  /** Published match-report agent content; null when neither exists, in which case the page is unchanged. */
+  report: ClientReport | null;
+  preview: ClientPreview | null;
+  reportUrl: string;
+  next?: { home?: NextMatch; away?: NextMatch };
 }) {
   const [data, setData] = useState<MatchDetail>(initialData);
   const status = data.fixture.status ?? "";
@@ -325,7 +334,7 @@ export default function MatchLiveUpdater({
     lineups: data.lineups ? <LineupsModule lineups={data.lineups} events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} /> : null,
     h2h: <H2HTab data={data} />,
     stats: <StatsTab data={data} phase={phase} />,
-    preview: <PreviewBlock data={data} phase={phase} />,
+    preview: <PreviewBlock data={data} phase={phase} hasReport={!!report} />,
     faq: <MatchFaq home={homeTeam.name} away={awayTeam.name} league={fixture.league ?? ""} kickoffUtc={fixture.kickoffUtc} venue={fixture.venue}
       edgeiq={edgeiq} frozenAt={data.prediction?.frozen_at ?? null} rows={phase === "PRE" ? oddsRows : null} />,
   };
@@ -456,6 +465,8 @@ export default function MatchLiveUpdater({
         )}
       </div>
 
+      {report ? <MatchReport data={report} url={reportUrl} next={next} part="top" /> : preview ? <MatchPreview data={preview} part="top" /> : null}
+
       {/* ── HOOK + ODDS: the market chart (live, and at full time from the stored in-play history) with
           Match odds beside it on desktop, so the odds sit at the top; then Best odds, three outcomes side by side ── */}
       <section id="odds" aria-label="Odds" className="space-y-10" style={{ scrollMarginTop: STICKY_TOP + 56 }}>
@@ -477,6 +488,8 @@ export default function MatchLiveUpdater({
           <KickoffMarketCard kickoff={affiliate.kickoff} names={names} result={result} edgeiq={edgeiq} />
         )}
       </section>
+
+      {report ? <MatchReport data={report} url={reportUrl} next={next} part="rest" /> : preview ? <MatchPreview data={preview} part="rest" /> : null}
 
       {/* ── EVENTS | STATS | RELATED FIXTURES in one row (stats between events and related), the rest below ── */}
       {(() => {
@@ -527,11 +540,12 @@ export default function MatchLiveUpdater({
  * the existing preview data: form guide and squad absences, with the EdgeIQ
  * freeze stamp. At full time a short recap with the Track Record link sits above it.
  */
-function PreviewBlock({ data, phase }: { data: MatchDetail; phase: "PRE" | "LIVE" | "POST" }) {
+function PreviewBlock({ data, phase, hasReport }: { data: MatchDetail; phase: "PRE" | "LIVE" | "POST"; hasReport: boolean }) {
   const { fixture, homeTeam, awayTeam, prediction, homeForm, awayForm } = data;
   return (
     <div className="space-y-6">
-      {phase === "POST" && prediction?.pick && prediction.probs && (
+      {/* Superseded once the full report is live — that article already covers the result. */}
+      {!hasReport && phase === "POST" && prediction?.pick && prediction.probs && (
         <div>
           <p className="font-body text-sm">
             Full time {fixture.score ? `${fixture.score.home}–${fixture.score.away}` : ""}. EdgeIQ&apos;s pre-match pick was {PICK_LABEL[prediction.pick]} ({Math.round(prediction.probs[prediction.pick] * 100)}%)
