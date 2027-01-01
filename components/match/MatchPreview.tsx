@@ -16,13 +16,16 @@ export function ukStamp(iso: string): string {
 /** Answer first (label, verdict, summary) above the odds; below them the takeaways start the
  *  article, and each section ends with what it argues for: the result section with the pick's
  *  price, the goals section with the goal expectations chart (see lib/matchReports/sectionTopics). */
-export default function MatchPreview({ data, part, plan, pickPrice = null }: {
+export default function MatchPreview({ data, part, plan, pickPrice = null, heading = true }: {
   data: ClientPreview;
   part: "top" | "rest";
   /** Which section is about the result and which about goals. */
   plan: SectionPlan;
   /** The pick's best-price row: after the result section, or at the end when there is none. */
   pickPrice?: ReactNode;
+  /** Top: the label says "EdgeIQ preview" unless a "Match preview" heading already sits above it.
+   *  Rest: opens with the "Match preview" heading, so the article's H3s sit under it, not under the odds. */
+  heading?: boolean;
 }) {
   const { report, data: pd } = data;
   if (!report) return null;
@@ -33,7 +36,7 @@ export default function MatchPreview({ data, part, plan, pickPrice = null }: {
       <div className="space-y-8">
         <div>
           <p className="mb-2 font-body text-xs font-medium text-muted">
-            EdgeIQ preview · <time dateTime={data.dateModified}>Updated {ukStamp(data.dateModified)}</time>
+            {heading ? "EdgeIQ preview" : "EdgeIQ"} · <time dateTime={data.dateModified}>Updated {ukStamp(data.dateModified)}</time>
           </p>
           <p className="font-body text-base font-semibold leading-snug text-ink sm:text-lg">{report.verdict}</p>
         </div>
@@ -53,7 +56,8 @@ export default function MatchPreview({ data, part, plan, pickPrice = null }: {
 
   return (
     <div className="space-y-8">
-      <div className="grid gap-6 border-t border-line pt-5 sm:grid-cols-2">
+      {heading && <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Match preview</h2>}
+      <div className={`grid gap-6 sm:grid-cols-2 ${heading ? "" : "border-t border-line pt-5"}`}>
         <div>
           <p className="mb-1 font-body text-xs font-medium text-muted">{home}</p>
           <p className="font-body text-sm leading-relaxed text-ink">{report.takeaways.home}</p>

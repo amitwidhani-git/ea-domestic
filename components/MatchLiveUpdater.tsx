@@ -48,7 +48,7 @@ const LIVE_FEED_POLL_MS = 30_000;
 // One scrolling page with a sticky jump bar replaces the tabs (spec v3 4.4).
 type SectionKey = "odds" | "events" | "lineups" | "h2h" | "stats" | "preview" | "faq";
 const SECTION_LABEL: Record<SectionKey, string> = {
-  odds: "Odds", events: "Events", lineups: "Lineups", h2h: "Head to head", stats: "Stats", preview: "Preview", faq: "FAQ",
+  odds: "Odds", events: "Events", lineups: "Lineups", h2h: "Head to head", stats: "Stats", preview: "Before the match", faq: "FAQ",
 };
 /** Site header height (60px + 1px border); the sticky bar sits directly under it. */
 const STICKY_TOP = 61;
@@ -386,7 +386,8 @@ export default function MatchLiveUpdater({
   const order: SectionKey[] = ["odds", ...leftKeys, ...belowKeys];
   const orderKey = order.join(",");
   // Once the full report is live it already covers the result, so this section reverts to "Preview".
-  const sectionLabel = (k: SectionKey) => (k === "preview" && reportPilot ? "Before the match" : k === "preview" && phase === "POST" && !report ? "Result and preview" : SECTION_LABEL[k]);
+  // "Before the match" everywhere, except a finished match with no report yet, where the block opens with the result.
+  const sectionLabel = (k: SectionKey) => (k === "preview" && phase === "POST" && !report ? "Result and preview" : SECTION_LABEL[k]);
   const node: Record<Exclude<SectionKey, "odds">, React.ReactNode> = {
     events: <MatchFeed events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} colors={TEAM_COLORS} />,
     lineups: data.lineups ? <LineupsModule lineups={data.lineups} events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} /> : null,
@@ -453,6 +454,16 @@ export default function MatchLiveUpdater({
   const pickPrice = showPreview && previewPick && phase === "PRE" ? (
     <InlinePickPrice rows={oddsRows} pick={previewPick} matchId={matchId} league={fixture.league ?? ""}
       label={previewPick === "draw" ? "The draw" : `${names[previewPick]} to win`} />
+  ) : null;
+  // Once the match kicks off, the live picture comes first: the agent's preview moves below all the
+  // statistical sections (events, stats, lineups), just above the form guide and FAQ.
+  const previewEarly = showPreview && phase === "PRE";
+  const previewLate = showPreview && phase !== "PRE" ? (
+    <section key="match-preview" aria-labelledby="match-preview-heading" className="space-y-8" style={{ scrollMarginTop: STICKY_TOP + 56 }}>
+      <h2 id="match-preview-heading" className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Match preview</h2>
+      <MatchPreview data={preview!} part="top" plan={plan} heading={false} />
+      <MatchPreview data={preview!} part="rest" plan={plan} heading={false} />
+    </section>
   ) : null;
 
   const MAIN_ORDER = ["order-4", "order-5", "order-6", "order-7", "order-8", "order-9"];
@@ -542,7 +553,7 @@ export default function MatchLiveUpdater({
         )}
       </div>
 
-      {report ? <MatchReport data={report} url={reportUrl} next={next} part="top" pilot={reportPilot} /> : preview ? <MatchPreview data={preview} part="top" plan={plan} /> : null}
+      {report ? <MatchReport data={report} url={reportUrl} next={next} part="top" pilot={reportPilot} /> : previewEarly ? <MatchPreview data={preview!} part="top" plan={plan} /> : null}
       {/* Report pilot: the interactive market chart straight after the summary (something to explore before
           the reading), then the article; the closing odds come after it, since at full time they are archive. */}
       {reportPilot && hasChart && liveFeed && (
@@ -571,7 +582,7 @@ export default function MatchLiveUpdater({
           <BestOddsPanel names={names} phase={marketPhase} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} feed={feedFt} />
         )}
         {/* Previews with no goals section: the goal expectations chart sits here, above More markets' Over/Under lines. */}
-        {showPreview && plan.goals == null && preview!.data.goals && <GoalsChart data={preview!.data} />}
+        {previewEarly && plan.goals == null && preview!.data.goals && <GoalsChart data={preview!.data} />}
         {affiliate && feedPreMatch && (
           <MoreMarkets markets={moreMarkets(feedMarkets, nowTick)} affiliate={affiliate.affiliate} matchId={matchId} league={fixture.league ?? ""}
             model={{ probs: edgeiq, lambdas: affiliate.lambdas }} />
@@ -581,11 +592,20 @@ export default function MatchLiveUpdater({
         )}
       </section>
 
-      {report ? (reportPilot ? null : <MatchReport data={report} url={reportUrl} next={next} part="rest" />) : preview ? <MatchPreview data={preview} part="rest" plan={plan} pickPrice={pickPrice} /> : null}
+      {report ? (reportPilot ? null : <MatchReport data={report} url={reportUrl} next={next} part="rest" />) : previewEarly ? <MatchPreview data={preview!} part="rest" plan={plan} pickPrice={pickPrice} /> : null}
 
       {/* ── EVENTS | STATS | RELATED FIXTURES in one row (stats between events and related), the rest below ── */}
       {(() => {
         const all = [...leftKeys, ...belowKeys] as Exclude<SectionKey, "odds">[];
+        // Live / full time without a report: the preview article goes after the last statistical
+        // section, i.e. just before the form guide ("preview") or the FAQ, whichever comes first.
+        const withLatePreview = (keys: Exclude<SectionKey, "odds">[], render: (k: Exclude<SectionKey, "odds">) => React.ReactNode = (k) => section(k)) => {
+          if (!previewLate) return keys.map(render);
+          const at = keys.findIndex((k) => k === "preview" || k === "faq");
+          const nodes = keys.map(render);
+          if (at < 0) return [...nodes, previewLate];
+          return [...nodes.slice(0, at), previewLate, ...nodes.slice(at)];
+        };
         const rowKeys: Exclude<SectionKey, "odds">[] = all.filter((k) => k === "events" || k === "stats");
         const restKeys = all.filter((k) => !rowKeys.includes(k));
         const related = (
@@ -593,25 +613,49 @@ export default function MatchLiveUpdater({
             <RelatedFixturesPanel related={relatedFixtures} home={homeTeam.name} away={awayTeam.name} leagueName={leagueLabel ?? ""} />
           </aside>
         );
-        // Report pilot: Related fixtures at full width above the FAQ, laid out like the homepage fixture list.
-        const relatedFull = reportPilot && relatedSignals && relatedSignals.more.length > 0 ? (
+        // Related fixtures on every match page: full width above the FAQ, as homepage fixture cards.
+        // Previews and live games include the teams' next matches; reports show those in "What's next".
+        const nextCards = !report && relatedSignals ? relatedSignals.next : [];
+        const moreCards = relatedSignals?.more ?? [];
+        const cardGrid = "grid gap-x-8 gap-y-8 sm:grid-cols-2 sm:gap-y-10 lg:grid-cols-1 lg:gap-y-0";
+        const relatedFull = nextCards.length > 0 || moreCards.length > 0 ? (
           <section key="related" aria-labelledby="related-heading" className="space-y-3">
             <h2 id="related-heading" className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Related fixtures</h2>
-            <p className="font-body text-xs font-medium text-muted">More {leagueLabel}</p>
-            <FeedHeader />
-            <ShowFirst n={3} label={`Show all ${relatedSignals.more.length}`}
-              className="grid gap-x-8 gap-y-8 sm:grid-cols-2 sm:gap-y-10 lg:grid-cols-1 lg:gap-y-0">
-              {relatedSignals.more.map((s) => <ValueSignalCard key={s.match_id} signal={s} oddsFmt="dec" featured flat />)}
-            </ShowFirst>
+            {nextCards.length > 0 && (
+              <div className="space-y-3">
+                <p className="font-body text-xs font-medium text-muted">Next matches</p>
+                <FeedHeader />
+                <div className={cardGrid}>{nextCards.map((s) => <ValueSignalCard key={s.match_id} signal={s} oddsFmt="dec" featured flat />)}</div>
+              </div>
+            )}
+            {moreCards.length > 0 && (
+              <div className={`space-y-3 ${nextCards.length > 0 ? "pt-6" : ""}`}>
+                <p className="font-body text-xs font-medium text-muted">More {leagueLabel}</p>
+                <FeedHeader />
+                <ShowFirst n={3} label={`Show all ${moreCards.length}`} className={cardGrid}>
+                  {moreCards.map((s) => <ValueSignalCard key={s.match_id} signal={s} oddsFmt="dec" featured flat />)}
+                </ShowFirst>
+              </div>
+            )}
           </section>
         ) : null;
         if (rowKeys.length === 0) {
           // Pre-match without stats: sections (2/3) beside related fixtures (1/3), then the FAQ at full width.
           const sideKeys = restKeys.filter((k) => k !== "faq");
+          if (relatedFull) {
+            // Related fixtures now sit at full width above the FAQ, so the sections take the full width too.
+            return (
+              <>
+                <div className="space-y-10">{withLatePreview(sideKeys)}</div>
+                {relatedFull}
+                {restKeys.includes("faq") && section("faq")}
+              </>
+            );
+          }
           return (
             <>
               <div className="grid gap-x-10 gap-y-10 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-start">
-                <div className="min-w-0 space-y-10">{sideKeys.map((k) => section(k))}</div>
+                <div className="min-w-0 space-y-10">{withLatePreview(sideKeys)}</div>
                 {related}
               </div>
               {restKeys.includes("faq") && section("faq")}
@@ -624,7 +668,7 @@ export default function MatchLiveUpdater({
               {rowKeys.map((k) => section(k, "min-w-0"))}
               {!relatedFull && related}
             </div>
-            {restKeys.map((k) => (k === "faq" && relatedFull ? [relatedFull, section(k)] : section(k)))}
+            {withLatePreview(restKeys, (k) => (k === "faq" && relatedFull ? [relatedFull, section(k)] : section(k)))}
           </>
         );
       })()}

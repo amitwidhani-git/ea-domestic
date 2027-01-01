@@ -100,10 +100,10 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
   const next = report ? await buildNextMatches(homeNext, awayNext, detail.homeTeam.id, detail.awayTeam.id) : undefined;
   const reportUrl = `https://www.edgeanalysts.com/matches/${detail.fixture.matchId}`;
 
-  // Match reports: the teams' next matches and more of this league as homepage fixture cards
-  // (same data as the homepage/Insights feed, with live affiliate prices where linked).
+  // Related fixtures on every match page: the teams' next matches and more of this league as homepage
+  // fixture cards (same data as the homepage/Insights feed, with live affiliate prices where linked).
   let relatedSignals: { next: EvSignal[]; more: EvSignal[] } | undefined;
-  if (report) {
+  {
     const byId = new Map((await getOddsFeed()).map((s) => [s.match_id, s]));
     const nextIds = [homeNext?.match_id, awayNext?.match_id].filter((id): id is string => !!id);
     const moreIds = upcoming.filter((f) => f.league === detail.fixture.league && !nextIds.includes(f.match_id)).map((f) => f.match_id);
