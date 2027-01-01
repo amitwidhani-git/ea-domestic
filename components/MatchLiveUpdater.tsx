@@ -4,6 +4,8 @@ import Link from "next/link";
 import ClubCrest from "@/components/ClubCrest";
 import FrozenStamp from "@/components/FrozenStamp";
 import { FormRow } from "@/components/MatchSquadTab";
+import PlayerRatings from "@/components/match/PlayerRatings";
+import { teamRatings } from "@/lib/playerRatings";
 import { KeyStatsInline, RedCards, redCardCount } from "@/components/KeyStatsStrip";
 import MatchFeed from "@/components/MatchFeed";
 import { LiveCard, useLiveMatches } from "@/components/LiveMatchesBar";
@@ -49,9 +51,9 @@ const OFF_LABEL: Record<string, string> = { PST: "Postponed", CANC: "Cancelled",
 const LIVE_FEED_POLL_MS = 30_000;
 
 // One scrolling page with a sticky jump bar replaces the tabs (spec v3 4.4).
-type SectionKey = "odds" | "pack" | "events" | "lineups" | "h2h" | "stats" | "preview" | "faq";
+type SectionKey = "odds" | "pack" | "events" | "lineups" | "h2h" | "stats" | "players" | "preview" | "faq";
 const SECTION_LABEL: Record<SectionKey, string> = {
-  odds: "Odds", pack: "Stats pack", events: "Events", lineups: "Lineups", h2h: "Head to head", stats: "Stats", preview: "Before the match", faq: "FAQ",
+  odds: "Odds", pack: "Stats pack", events: "Events", lineups: "Lineups", h2h: "Head to head", stats: "Stats", players: "Player ratings", preview: "Before the match", faq: "FAQ",
 };
 /** Site header height (60px + 1px border); the sticky bar sits directly under it. */
 const STICKY_TOP = 61;
@@ -376,6 +378,10 @@ export default function MatchLiveUpdater({
   // ── sections, placed as in the spec v3 4.2 diagram ──
   const h2h = data.headToHead;
   const hasH2H = !!h2h && (h2h.meetings.length > 0 || h2h.homeWins + h2h.draws + h2h.awayWins > 0);
+  // Player ratings arrive the morning after the match.
+  const homeRatings = phase === "POST" ? teamRatings(data.playerStats, homeTeam.apiFootballId) : [];
+  const awayRatings = phase === "POST" ? teamRatings(data.playerStats, awayTeam.apiFootballId) : [];
+  const hasRatings = [homeRatings, awayRatings].every((t) => t.some((p) => p.rating != null));
   // Left column: match feed + lineups (pre-match: lineups if published, else head to head).
   const leftKeys = (phase === "PRE"
     ? ([statsPack ? "pack" : null, data.lineups ? "lineups" : null, hasH2H ? "h2h" : null] as (SectionKey | null)[])
@@ -383,8 +389,8 @@ export default function MatchLiveUpdater({
     : ([phase === "LIVE" || feedEvents.length > 0 ? "events" : null, data.lineups ? "lineups" : null] as (SectionKey | null)[])).filter((k): k is SectionKey => k !== null);
   // Below, left two thirds: stats, preview (pre-match: preview first), FAQ. Right third: related fixtures.
   // Report pilot: the pre-match material ("Before the match") goes to the very end, after the FAQ.
-  const belowKeys = (phase === "PRE" ? (["preview", "stats", "faq"] as SectionKey[]) : reportPilot ? (["stats", "faq", "preview"] as SectionKey[]) : (["stats", "pack", "preview", "faq"] as SectionKey[]))
-    .filter((k) => (k !== "stats" || !!data.stats) && (k !== "pack" || (!!statsPack && phase === "LIVE")));
+  const belowKeys = (phase === "PRE" ? (["preview", "stats", "faq"] as SectionKey[]) : reportPilot ? (["stats", "players", "faq", "preview"] as SectionKey[]) : (["stats", "players", "pack", "preview", "faq"] as SectionKey[]))
+    .filter((k) => (k !== "stats" || !!data.stats) && (k !== "players" || hasRatings) && (k !== "pack" || (!!statsPack && phase === "LIVE")));
   const order: SectionKey[] = ["odds", ...leftKeys, ...belowKeys];
   const orderKey = order.join(",");
   // Once the full report is live it already covers the result, so this section reverts to "Preview".
@@ -399,6 +405,7 @@ export default function MatchLiveUpdater({
     lineups: data.lineups ? <LineupsModule lineups={data.lineups} events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} /> : null,
     h2h: <H2HTab data={data} colors={TEAM_COLORS} />,
     stats: <StatsTab data={data} phase={phase} colors={TEAM_COLORS} />,
+    players: hasRatings ? <PlayerRatings home={homeRatings} away={awayRatings} homeName={homeTeam.name} awayName={awayTeam.name} /> : null,
     preview: <PreviewBlock data={data} phase={phase} hasReport={!!report} absences={!reportPilot} />,
     faq: <MatchFaq home={homeTeam.name} away={awayTeam.name} league={fixture.league ?? ""} kickoffUtc={fixture.kickoffUtc} venue={fixture.venue}
       edgeiq={edgeiq} frozenAt={data.prediction?.frozen_at ?? null} rows={phase === "PRE" ? oddsRows : null} />,
