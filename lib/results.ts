@@ -8,6 +8,7 @@
  * pagination, so the header strip stays correct as you "Load more".
  */
 import { MongoClient, type Db } from "mongodb";
+import { unstable_cache } from "next/cache";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -96,7 +97,16 @@ function deriveFtr(score: Doc | null | undefined, stored: unknown): "H" | "D" | 
 
 const EMPTY: ResultsResponse = { results: [], total: 0, limit: 0, offset: 0, stats: { predictions: 0, correct: 0, accuracy: 0 } };
 
-export async function getResults(q: ResultsQuery = {}): Promise<ResultsResponse> {
+// Cached per distinct query (the args form part of the cache key) for 60s —
+// finished results don't change minute to minute, and this aggregation runs
+// on every homepage, /results and /api/results request otherwise.
+export const getResults = unstable_cache(
+  (q: ResultsQuery = {}) => loadResults(q),
+  ["results-v1"],
+  { revalidate: 60 },
+);
+
+async function loadResults(q: ResultsQuery): Promise<ResultsResponse> {
   const d = await db();
   if (!d) return EMPTY;
 
@@ -116,7 +126,18 @@ export async function getResults(q: ResultsQuery = {}): Promise<ResultsResponse>
   const pipeline: Doc[] = [
     { $match: matchStage },
     { $sort: { kickoffUtc: -1 } },
-    { $lookup: { from: "predictions", localField: "_id", foreignField: "matchId", as: "pred" } },
+    // Only the fields mapped into ResultRow below — keeps every document
+    // flowing through the lookups/facet small.
+    { $project: { league: 1, kickoffUtc: 1, homeTeamId: 1, awayTeamId: 1, score: 1, penaltyScore: 1, status: 1, ftr: 1 } },
+    {
+      $lookup: {
+        from: "predictions",
+        localField: "_id",
+        foreignField: "matchId",
+        pipeline: [{ $project: { pick: 1, probs: 1, modelCorrect: 1, frozenAt: 1, hash: 1 } }],
+        as: "pred",
+      },
+    },
     { $addFields: { pred: { $first: "$pred" } } },
   ];
 
@@ -126,17 +147,27 @@ export async function getResults(q: ResultsQuery = {}): Promise<ResultsResponse>
 
   pipeline.push(
     {
-      $lookup: {
-        from: "ev_signals",
-        let: { mid: "$_id" },
-        pipeline: [{ $match: { $expr: { $and: [{ $eq: ["$matchId", "$$mid"] }, { $ne: ["$settledResult", null] }] } } }],
-        as: "sigs",
-      },
-    },
-    {
       $facet: {
         total: [{ $count: "n" }],
-        rows: [{ $skip: offset }, { $limit: limit }],
+        // Settled signals are only shown on the returned page of rows, so join
+        // them after skip/limit — previously this ran for every finished match
+        // in the date range (hundreds) even when the homepage wanted 12.
+        rows: [
+          { $skip: offset },
+          { $limit: limit },
+          {
+            $lookup: {
+              from: "ev_signals",
+              localField: "_id",
+              foreignField: "matchId",
+              pipeline: [
+                { $match: { settledResult: { $ne: null } } },
+                { $project: { selection: 1, ev: 1, bestPrice: 1, bestBookmaker: 1, settledResult: 1 } },
+              ],
+              as: "sigs",
+            },
+          },
+        ],
         stats: [
           {
             $project: {
@@ -163,7 +194,9 @@ export async function getResults(q: ResultsQuery = {}): Promise<ResultsResponse>
 
   // Resolve team display names + crests for the paged rows only.
   const teamIds = [...new Set(rows.flatMap((r) => [String(r.homeTeamId), String(r.awayTeamId)]))];
-  const teams = teamIds.length ? await d.collection("teams").find({ _id: { $in: teamIds as never[] } }).toArray() : [];
+  const teams = teamIds.length
+    ? await d.collection("teams").find({ _id: { $in: teamIds as never[] } }, { projection: { name: 1, "aliases.apiFootball": 1 } }).toArray()
+    : [];
   const teamById = new Map(teams.map((t) => [String(t._id), t]));
   const mapTeam = (id: string): ResultTeam => {
     const t = teamById.get(id);

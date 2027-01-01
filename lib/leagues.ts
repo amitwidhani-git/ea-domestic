@@ -97,3 +97,31 @@ export const CONTINENTAL_LEAGUES: League[] = LEAGUE_CODES.filter((code) => LEAGU
 export function leagueLogoUrl(league: League): string {
   return `https://media.api-sports.io/football/leagues/${LEAGUES[league].apiFootballId}.png`;
 }
+
+/**
+ * URL slug for each competition's predictions hub (/leagues/{slug}). Typed as a
+ * full Record so adding a league above without a slug fails the build.
+ */
+export const LEAGUE_SLUGS: Record<League, string> = {
+  PL: "premier-league", CH: "championship", L1: "league-one", L2: "league-two",
+  FAC: "fa-cup", LC: "league-cup", CS: "community-shield", WSL: "womens-super-league",
+  SPL: "scottish-premiership", SCH: "scottish-championship", SLC: "scottish-league-cup",
+  BL1: "bundesliga", SPD: "2-bundesliga", DED: "eredivisie",
+  FL1: "ligue-1", FL2: "ligue-2", PD: "la-liga", PPL: "primeira-liga", SA: "serie-a", SA2: "serie-b",
+  UCL: "champions-league", UEL: "europa-league", UECL: "conference-league", NL: "nations-league",
+};
+
+/** Path of a competition's predictions hub, e.g. "/leagues/premier-league". */
+export function leagueHubPath(league: League): string {
+  return `/leagues/${LEAGUE_SLUGS[league]}`;
+}
+
+/** Hub path for a raw league code from data, or null if it isn't a known competition. */
+export function leagueHubPathFor(code: string | null | undefined): string | null {
+  return code && code in LEAGUE_SLUGS ? leagueHubPath(code as League) : null;
+}
+
+/** Reverse lookup for the hub route: "premier-league" -> "PL". */
+export function leagueFromSlug(slug: string): League | null {
+  return (LEAGUE_CODES.find((code) => LEAGUE_SLUGS[code] === slug) as League | undefined) ?? null;
+}

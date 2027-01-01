@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { COUNTRIES, COUNTRY_LEAGUES, CONTINENTAL_LEAGUES, LEAGUES, NL_TIERS, NL_TIER_LABEL } from "@/lib/leagues";
+import { COUNTRIES, COUNTRY_LEAGUES, CONTINENTAL_LEAGUES, LEAGUES, NL_TIERS, NL_TIER_LABEL, leagueHubPath } from "@/lib/leagues";
 
 const TABS = [
   { href: "/insights", label: "Insights & Odds" },
@@ -36,7 +36,7 @@ export default function NavTabs() {
   return (
     <nav aria-label="Primary" className="flex items-center gap-5">
       {TABS.map((t) => (
-        <Link key={t.href} href={t.href} className={linkCls(pathname.startsWith(t.href))}>
+        <Link key={t.href} href={t.href} aria-current={pathname.startsWith(t.href) ? "page" : undefined} className={linkCls(pathname.startsWith(t.href))}>
           {t.label}
         </Link>
       ))}
@@ -54,14 +54,14 @@ export default function NavTabs() {
           </svg>
         </button>
         {teamsOpen && (
-          <div className="absolute left-0 top-full z-50 mt-2 max-h-[70vh] min-w-[220px] overflow-y-auto rounded-xl border border-line bg-panel p-2 shadow-[var(--shadow)] [scrollbar-color:var(--muted)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted/50 [&::-webkit-scrollbar-thumb]:hover:bg-muted [&::-webkit-scrollbar-track]:bg-transparent">
+          <div className="absolute left-0 top-full z-50 mt-2 max-h-[70vh] min-w-[220px] overflow-y-auto rounded-xl border border-line bg-panel p-2 shadow-[var(--shadow)]">
             <span className="block px-3 pb-1 pt-1.5 font-body text-[10px] uppercase tracking-wider text-muted">Browse by division</span>
             {DIVISIONS_BY_COUNTRY.map(({ country, leagues }) => (
               <div key={country}>
                 <span className="mt-1.5 block px-3 pb-1 font-body text-[10px] font-semibold uppercase tracking-wider text-muted/70">{country}</span>
                 {leagues.map((lg) => (
                   <div key={lg}>
-                    <Link href={`/teams#${lg}`} className="block rounded-lg px-3 py-2 font-body text-[13.5px] text-ink hover:bg-chip">{LEAGUES[lg].name}</Link>
+                    <Link href={leagueHubPath(lg)} className="block rounded-lg px-3 py-2 font-body text-[13.5px] text-ink hover:bg-chip">{LEAGUES[lg].name}</Link>
                     {lg === "NL" && NL_TIERS.map((tier) => (
                       <Link key={tier} href={`/teams#NL-${tier}`} className="block rounded-lg px-3 py-1.5 pl-6 font-body text-[12.5px] text-muted hover:bg-chip hover:text-ink">{NL_TIER_LABEL[tier]}</Link>
                     ))}
@@ -73,7 +73,7 @@ export default function NavTabs() {
               <div>
                 <span className="mt-1.5 block px-3 pb-1 font-body text-[10px] font-semibold uppercase tracking-wider text-muted/70">European</span>
                 {CONTINENTAL_LEAGUES.map((lg) => (
-                  <Link key={lg} href={`/teams?euro=${lg}`} className="block rounded-lg px-3 py-2 font-body text-[13.5px] text-ink hover:bg-chip">{LEAGUES[lg].name}</Link>
+                  <Link key={lg} href={leagueHubPath(lg)} className="block rounded-lg px-3 py-2 font-body text-[13.5px] text-ink hover:bg-chip">{LEAGUES[lg].name}</Link>
                 ))}
               </div>
             )}
@@ -82,7 +82,7 @@ export default function NavTabs() {
         )}
       </div>
 
-      <Link href={OFFERS_TAB.href} className={linkCls(pathname.startsWith(OFFERS_TAB.href))}>
+      <Link href={OFFERS_TAB.href} aria-current={pathname.startsWith(OFFERS_TAB.href) ? "page" : undefined} className={linkCls(pathname.startsWith(OFFERS_TAB.href))}>
         {OFFERS_TAB.label}
       </Link>
     </nav>

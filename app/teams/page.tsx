@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import { MongoClient, type Db } from "mongodb";
+import { unstable_cache } from "next/cache";
 import BetanoPromo from "@/components/BetanoPromo";
 import BetMazePromo from "@/components/BetMazePromo";
+import TopPromoCarousel from "@/components/TopPromoCarousel";
 import LivescorebetPromo from "@/components/LivescorebetPromo";
 import BetsunaPromo from "@/components/BetsunaPromo";
 import BetrinoPromo from "@/components/BetrinoPromo";
@@ -11,6 +13,11 @@ import MonsterCasinoPromo from "@/components/MonsterCasinoPromo";
 import SpinzwinPromo from "@/components/SpinzwinPromo";
 import Bet247Promo from "@/components/Bet247Promo";
 import BetwayPromo from "@/components/BetwayPromo";
+import VirginBetPromo from "@/components/VirginBetPromo";
+import FooterPromoCarousel from "@/components/FooterPromoCarousel";
+import SpreadexPromo from "@/components/SpreadexPromo";
+import BetfredPromo from "@/components/BetfredPromo";
+import MatchbookPromo from "@/components/MatchbookPromo";
 import LeagueSection, { type TeamDoc } from "@/components/teams/LeagueSection";
 import CountryBlock from "@/components/teams/CountryBlock";
 import EuroFilterBar from "@/components/teams/EuroFilterBar";
@@ -25,7 +32,7 @@ import { COUNTRIES, COUNTRY_LEAGUES, CONTINENTAL_LEAGUES, LEAGUES, type League }
 const STRIP_PROMOS: React.ComponentType[] = [
   BetanoPromo, LivescorebetPromo, BetsunaPromo, BetrinoPromo, MogobetPromo,
   FruityKingPromo, MonsterCasinoPromo, SpinzwinPromo, BetMazePromo,
-  Bet247Promo, BetwayPromo,
+  Bet247Promo, BetwayPromo, VirginBetPromo, SpreadexPromo, BetfredPromo, MatchbookPromo,
 ];
 
 function shuffled<T>(arr: readonly T[]): T[] {
@@ -54,7 +61,7 @@ function promoSequence<T>(pool: readonly T[], count: number): T[] {
 }
 
 export const metadata = {
-  title: "Teams — EdgeAnalysts",
+  title: "Teams",
   description: "Every club we track with model ratings, squad news and upcoming fixtures.",
 };
 
@@ -91,12 +98,22 @@ async function db(): Promise<Db> {
 // their own domestic league.
 const DOMESTIC_LEAGUES: League[] = (Object.keys(LEAGUES) as League[]).filter((code) => !LEAGUES[code].isCup);
 
+// Team lists and European badges change at most a few times a season — cache
+// both for an hour (shared across instances) instead of rebuilding per visit.
+const loadTeamDocs = unstable_cache(
+  async (): Promise<TeamDoc[]> =>
+    (await db())
+      .collection<TeamDoc>("teams")
+      // Only the fields LeagueSection renders.
+      .find({ league: { $in: DOMESTIC_LEAGUES } }, { projection: { league: 1, name: 1, "aliases.apiFootball": 1, elo: 1, nlTier: 1 } })
+      .sort({ name: 1 })
+      .toArray(),
+  ["teams-list-v1"],
+  { revalidate: 3600 },
+);
+
 async function getTeams(): Promise<Map<League, TeamDoc[]>> {
-  const teams = await (await db())
-    .collection<TeamDoc>("teams")
-    .find({ league: { $in: DOMESTIC_LEAGUES } })
-    .sort({ name: 1 })
-    .toArray();
+  const teams = await loadTeamDocs();
 
   const grouped = new Map<League, TeamDoc[]>();
   for (const league of DOMESTIC_LEAGUES) grouped.set(league, []);
@@ -116,7 +133,9 @@ async function getTeams(): Promise<Map<League, TeamDoc[]>> {
  * Scoped to each competition's own latest season so a team that played
  * Champions League three years ago doesn't carry the badge forever.
  */
-async function getEuroBadges(): Promise<Record<string, League[]>> {
+const getEuroBadges = unstable_cache(loadEuroBadges, ["teams-euro-badges-v1"], { revalidate: 3600 });
+
+async function loadEuroBadges(): Promise<Record<string, League[]>> {
   const d = await db();
   const badges = new Map<string, Set<League>>();
 
@@ -160,7 +179,7 @@ export default async function TeamsPage() {
     <Suspense fallback={null}>
       <EuroFilterProvider>
         <div className="space-y-10">
-          <LivescorebetPromo />
+          <TopPromoCarousel />
           <div>
             <h1 className="font-display text-4xl tracking-wide">Teams</h1>
             <p className="mt-2 max-w-2xl text-sm text-ink">
@@ -182,14 +201,14 @@ export default async function TeamsPage() {
                   const ordinal = leagueOrder.indexOf(league);
                   const StripPromo = ordinal >= 1 ? promoRotation[ordinal - 1] : null;
                   return (
-                    <LeagueSection key={league} league={league} teams={teams} euroBadges={euroBadges} stripPromo={StripPromo} />
+                    <LeagueSection key={league} league={league} teams={teams} euroBadges={euroBadges} stripPromo={StripPromo && <StripPromo />} />
                   );
                 })}
               </CountryBlock>
             );
           })}
 
-          <BetwayPromo />
+          <FooterPromoCarousel />
         </div>
       </EuroFilterProvider>
     </Suspense>

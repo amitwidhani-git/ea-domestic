@@ -5,7 +5,7 @@
     "tagline": "Sports Betting",
     "badge": "New Offer",
     "logoInitials": "10",
-    "href": "https://track.10bet.com/C.ashx?btag=a_63544b_6467c_&affid=1682306&siteid=63544&adid=6467&c=",
+    "href": "https://track.10bet.com/C.ashx?btag=a_63694b_5968c_&affid=1683546&siteid=63694&adid=5968&c=",
     "termsLabel": "T&Cs apply",
     "brandColor": "#1A1A1A",
     "priority": 35
@@ -31,5 +31,52 @@
     "termsLabel": "T&Cs apply",
     "brandColor": "#CEE53F",
     "priority": 32
+  },
+  {
+    "id": "virginbet",
+    "name": "Virgin Bet",
+    "tagline": "Sports Betting",
+    "badge": "New Offer",
+    "logoInitials": "VB",
+    "href": "https://wl-uk.virginbet.com/C.ashx?btag=a_47040b_175c_&affid=33688&siteid=47040&adid=175&c=",
+    "termsLabel": "T&Cs apply",
+    "brandColor": "#E10A0A",
+    "priority": 5
+  },
+  {
+    "id": "spreadex",
+    "name": "Spreadex",
+    "tagline": "Sports Betting",
+    "badge": "New Offer",
+    "logoInitials": "SX",
+    "href": "https://spreadex.com/?tid=984969",
+    "termsLabel": "T&Cs apply",
+    "brandColor": "#BE312C",
+    "priority": 39
+  },
+  {
+    "id": "betfred",
+    "name": "Betfred",
+    "tagline": "Sports Betting",
+    "badge": "New Offer",
+    "logoInitials": "BF",
+    "href": "https://bfpartners.click/o/O97dRx?site_id=117700",
+    "termsLabel": "T&Cs apply",
+    "brandColor": "#EB0E24",
+    "aliases": [
+      "betfred_uk"
+    ],
+    "priority": 3
+  },
+  {
+    "id": "matchbook",
+    "name": "Matchbook",
+    "tagline": "Betting Exchange",
+    "badge": "New Offer",
+    "logoInitials": "MB",
+    "href": "https://track.matchbook-gaming.com/o/8p06HZ?site_id=101246",
+    "termsLabel": "T&Cs apply",
+    "brandColor": "#C51A1B",
+    "priority": 7
   }
 ]

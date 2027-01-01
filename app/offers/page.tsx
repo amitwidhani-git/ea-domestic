@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ComponentType } from "react";
 import BetanoPromo from "@/components/BetanoPromo";
+import TopPromoCarousel from "@/components/TopPromoCarousel";
 import LivescorebetPromo from "@/components/LivescorebetPromo";
 import MogobetPromo from "@/components/MogobetPromo";
 import FruityKingPromo from "@/components/FruityKingPromo";
@@ -11,15 +12,20 @@ import SpinzwinPromo from "@/components/SpinzwinPromo";
 import MonsterCasinoPromo from "@/components/MonsterCasinoPromo";
 import Bet247Promo from "@/components/Bet247Promo";
 import BetwayPromo from "@/components/BetwayPromo";
+import VirginBetPromo from "@/components/VirginBetPromo";
+import FooterPromoCarousel from "@/components/FooterPromoCarousel";
+import SpreadexPromo from "@/components/SpreadexPromo";
 import Bet10Promo from "@/components/Bet10Promo";
 import GrosvenorPromo from "@/components/GrosvenorPromo";
 import CopyBetPromo from "@/components/CopyBetPromo";
+import BetfredPromo from "@/components/BetfredPromo";
+import MatchbookPromo from "@/components/MatchbookPromo";
 import { getAffiliateList, isLive } from "@/lib/affiliates";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Free Bet & Betting Offers — EdgeAnalysts",
+  title: "Free Bet & Betting Offers",
   description: "Compare UK free bet and sign-up offers from trusted betting partners, ranked market leaders first and updated alongside our EdgeIQ predictions.",
 };
 
@@ -38,10 +44,14 @@ const PROMO_BY_ID: Record<string, ComponentType> = {
   spinzwin: SpinzwinPromo,
   "monster-sports": MonsterCasinoPromo,
   "247bet": Bet247Promo,
+  virginbet: VirginBetPromo,
   betway: BetwayPromo,
   "10bet": Bet10Promo,
   grosvenor: GrosvenorPromo,
+  spreadex: SpreadexPromo,
   copybet: CopyBetPromo,
+  betfred: BetfredPromo,
+  matchbook: MatchbookPromo,
 };
 
 export default async function OffersPage() {
@@ -51,7 +61,7 @@ export default async function OffersPage() {
 
   return (
     <div className="space-y-8">
-      <LivescorebetPromo />
+      <TopPromoCarousel />
 
       <section>
         <h1 className="font-display text-4xl tracking-wide">Partner Offers</h1>
@@ -68,7 +78,7 @@ export default async function OffersPage() {
         })}
       </div>
 
-      <BetwayPromo />
+      <FooterPromoCarousel />
     </div>
   );
 }

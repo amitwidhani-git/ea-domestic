@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import ThemeToggle from "@/components/ThemeToggle";
 import { openSubscribe, SUBSCRIBE_ENABLED } from "@/components/SubscribeModal";
-import { COUNTRIES, COUNTRY_LEAGUES, CONTINENTAL_LEAGUES, LEAGUES, NL_TIERS, NL_TIER_LABEL } from "@/lib/leagues";
+import { COUNTRIES, COUNTRY_LEAGUES, CONTINENTAL_LEAGUES, LEAGUES, NL_TIERS, NL_TIER_LABEL, leagueHubPath } from "@/lib/leagues";
 
 const LINKS = [
   { href: "/", label: "Home" },
@@ -87,7 +87,7 @@ export default function MobileNav() {
               <span className="block px-3 pb-1 pt-2 font-body text-[10px] font-semibold uppercase tracking-wider text-muted/70">{country}</span>
               {leagues.map((lg) => (
                 <div key={lg}>
-                  <Link href={`/teams#${lg}`} className="block rounded-[10px] px-3 py-2.5 font-body text-[15px] text-ink hover:bg-chip">{LEAGUES[lg].name}</Link>
+                  <Link href={leagueHubPath(lg)} className="block rounded-[10px] px-3 py-2.5 font-body text-[15px] text-ink hover:bg-chip">{LEAGUES[lg].name}</Link>
                   {lg === "NL" && NL_TIERS.map((tier) => (
                     <Link key={tier} href={`/teams#NL-${tier}`} className="block rounded-[10px] px-3 py-2 pl-7 font-body text-[13.5px] text-muted hover:bg-chip hover:text-ink">{NL_TIER_LABEL[tier]}</Link>
                   ))}
@@ -99,7 +99,7 @@ export default function MobileNav() {
             <div>
               <span className="block px-3 pb-1 pt-2 font-body text-[10px] font-semibold uppercase tracking-wider text-muted/70">European</span>
               {CONTINENTAL_LEAGUES.map((lg) => (
-                <Link key={lg} href={`/teams?euro=${lg}`} className="block rounded-[10px] px-3 py-2.5 font-body text-[15px] text-ink hover:bg-chip">{LEAGUES[lg].name}</Link>
+                <Link key={lg} href={leagueHubPath(lg)} className="block rounded-[10px] px-3 py-2.5 font-body text-[15px] text-ink hover:bg-chip">{LEAGUES[lg].name}</Link>
               ))}
             </div>
           )}

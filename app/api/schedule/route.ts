@@ -6,6 +6,7 @@
  * a Cache-Control header lets the CDN/browser skip the round trip entirely.
  */
 import { NextResponse } from "next/server";
+import { unstable_cache } from "next/cache";
 import { promises as fs } from "fs";
 import path from "path";
 
@@ -15,7 +16,7 @@ declare global {
 }
 
 const DAYS_AHEAD = 30;
-const CACHE_TTL_MS = 60 * 60 * 1000; // 5 min — plenty fresh for a schedule page, avoids hammering Mongo
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 min — plenty fresh for a schedule page, avoids hammering Mongo
 const CACHE_CONTROL = "public, s-maxage=300, stale-while-revalidate=60";
 
 async function getDb() {
@@ -50,39 +51,8 @@ export async function GET() {
   }
 
   try {
-    const db = await getDb();
-    if (db) {
-      const matches = await db.collection("matches")
-        .find({ season: "2026-27", kickoffUtc: { $gte: startIso, $lt: endIso } })
-        .sort({ kickoffUtc: 1 })
-        .toArray();
-
-      const matchIds = matches.map((m) => m._id);
-      const preds = await db.collection("predictions").find({ matchId: { $in: matchIds as any[] } }).toArray();
-      const predMap = new Map(preds.map((p) => [String(p.matchId), p]));
-
-      const teamIds = [...new Set(matches.flatMap((m) => [m.homeTeamId, m.awayTeamId]))];
-      const teams = await db.collection("teams").find({ _id: { $in: teamIds as any[] } }).toArray();
-      const teamName = new Map(teams.map((t) => [String(t._id), String(t.name)]));
-
-      const rows = matches.map((m) => {
-        const mid = String(m._id);
-        const p = predMap.get(mid);
-        return {
-          match_id: mid, league: m.league, season: m.season,
-          kickoff_utc: m.kickoffUtc, status: m.status, round: m.round ?? null,
-          home_team: teamName.get(String(m.homeTeamId)) ?? String(m.homeTeamId),
-          away_team: teamName.get(String(m.awayTeamId)) ?? String(m.awayTeamId),
-          home_team_id: String(m.homeTeamId),
-          away_team_id: String(m.awayTeamId),
-          score: m.score ?? { home: null, away: null },
-          penalty_score: (m.penaltyScore as { home: number; away: number } | undefined) ?? null,
-          api_fixture_id: (m.sourceRefs?.apiFootballFixtureId as number | undefined) ?? null,
-          prediction: p ? { probs: p.probs, pick: p.pick, frozen_at: p.frozenAt,
-                            hash: p.hash, model_correct: p.modelCorrect } : null,
-        };
-      });
-
+    const rows = await loadScheduleCached(startIso, endIso);
+    if (rows) {
       global._eaScheduleCache = { key: cacheKey, rows, expiresAt: Date.now() + CACHE_TTL_MS };
       return NextResponse.json(rows, { headers: { "Cache-Control": CACHE_CONTROL } });
     }
@@ -90,7 +60,56 @@ export async function GET() {
     console.error("Schedule API Mongo error:", err);
   }
 
-  // Fallback to local JSON
+  return fallbackFromJson(startIso, endIso, cacheKey);
+}
+
+// Shared across all server instances (the in-memory cache above is per
+// instance, so every cold start used to rebuild it from Mongo).
+const loadScheduleCached = unstable_cache(loadSchedule, ["schedule-v1"], { revalidate: 300 });
+
+async function loadSchedule(startIso: string, endIso: string): Promise<unknown[] | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const matches = await db.collection("matches")
+    .find(
+      { season: "2026-27", kickoffUtc: { $gte: startIso, $lt: endIso } },
+      { projection: { league: 1, season: 1, kickoffUtc: 1, status: 1, round: 1, homeTeamId: 1, awayTeamId: 1, score: 1, penaltyScore: 1, "sourceRefs.apiFootballFixtureId": 1 } },
+    )
+    .sort({ kickoffUtc: 1 })
+    .toArray();
+
+  const matchIds = matches.map((m) => m._id);
+  const teamIds = [...new Set(matches.flatMap((m) => [m.homeTeamId, m.awayTeamId]))];
+  const [preds, teams] = await Promise.all([
+    db.collection("predictions").find(
+      { matchId: { $in: matchIds as any[] } },
+      { projection: { matchId: 1, probs: 1, pick: 1, frozenAt: 1, hash: 1, modelCorrect: 1 } },
+    ).toArray(),
+    db.collection("teams").find({ _id: { $in: teamIds as any[] } }, { projection: { name: 1 } }).toArray(),
+  ]);
+  const predMap = new Map(preds.map((p) => [String(p.matchId), p]));
+  const teamName = new Map(teams.map((t) => [String(t._id), String(t.name)]));
+
+  return matches.map((m) => {
+    const mid = String(m._id);
+    const p = predMap.get(mid);
+    return {
+      match_id: mid, league: m.league, season: m.season,
+      kickoff_utc: m.kickoffUtc, status: m.status, round: m.round ?? null,
+      home_team: teamName.get(String(m.homeTeamId)) ?? String(m.homeTeamId),
+      away_team: teamName.get(String(m.awayTeamId)) ?? String(m.awayTeamId),
+      home_team_id: String(m.homeTeamId),
+      away_team_id: String(m.awayTeamId),
+      score: m.score ?? { home: null, away: null },
+      penalty_score: (m.penaltyScore as { home: number; away: number } | undefined) ?? null,
+      api_fixture_id: (m.sourceRefs?.apiFootballFixtureId as number | undefined) ?? null,
+      prediction: p ? { probs: p.probs, pick: p.pick, frozen_at: p.frozenAt,
+                        hash: p.hash, model_correct: p.modelCorrect } : null,
+    };
+  });
+}
+
+async function fallbackFromJson(startIso: string, endIso: string, cacheKey: string) {
   try {
     const raw = await fs.readFile(path.join(process.cwd(), "data", "fixtures.json"), "utf-8");
     const fixtures = JSON.parse(raw);

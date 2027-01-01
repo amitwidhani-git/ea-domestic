@@ -12,6 +12,7 @@
  */
 import { NextResponse } from "next/server";
 import { getResults, type ResultsOutcome } from "@/lib/results";
+import { attachTeasers } from "@/lib/matchReports/data";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ export async function GET(req: Request) {
       limit: Number(searchParams.get("limit")) || 50,
       offset: Number(searchParams.get("offset")) || 0,
     });
-    return NextResponse.json(data);
+    return NextResponse.json(await attachTeasers(data));
   } catch (err) {
     console.error("Results API error:", err);
     return NextResponse.json({ error: "server_error" }, { status: 500 });

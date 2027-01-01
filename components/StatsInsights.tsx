@@ -6,8 +6,9 @@ import type { TeamStatsDoc } from "@/lib/teamStats";
 // Reuses the home/away identity colors MatchWidget already established for
 // this exact "two sides of a fixture" comparison — keeps one consistent
 // color language across the site instead of a one-off palette for this card.
-const HOME_COLOR = "var(--accent)";
-const AWAY_COLOR = "#60A5FA";
+// The market chart's team colours (home blue, away orange), as on every chart.
+const HOME_COLOR = "var(--info)";
+const AWAY_COLOR = "var(--warn)";
 
 interface StatsInsightsProps {
   homeTeamId: string;

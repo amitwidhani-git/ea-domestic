@@ -1,5 +1,5 @@
 "use client";
-import type { ComponentType } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import ClubCrest from "@/components/ClubCrest";
 import LeagueBadge from "@/components/LeagueBadge";
@@ -85,12 +85,13 @@ function TeamGrid({ teams, euroBadges, eloRange }: { teams: TeamDoc[]; euroBadge
  * whole Nations League field.
  */
 export default function LeagueSection({
-  league, teams, euroBadges, stripPromo: StripPromo,
+  league, teams, euroBadges, stripPromo,
 }: {
   league: League;
   teams: TeamDoc[];
   euroBadges: Record<string, League[]>;
-  stripPromo?: ComponentType | null;
+  /** Rendered banner, not the component: a function can't be passed from the server page to this client component. */
+  stripPromo?: ReactNode;
 }) {
   const [filter] = useEuroFilter();
   const visible = filter ? teams.filter((t) => (euroBadges[t._id] ?? []).includes(filter)) : teams;
@@ -102,11 +103,7 @@ export default function LeagueSection({
 
   return (
     <section id={league} className="scroll-mt-20">
-      {StripPromo && (
-        <div className="mb-8">
-          <StripPromo />
-        </div>
-      )}
+      {stripPromo && <div className="mb-8">{stripPromo}</div>}
       <div className="mb-4 flex items-center gap-2 border-b border-line pb-2">
         <img
           src={leagueLogoUrl(league)}
