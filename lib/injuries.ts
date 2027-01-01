@@ -1,22 +1,42 @@
 /**
- * The injuries feed never actually computes `severity` (always "unknown" in
- * Mongo) or a real `injuryType` (always "Unknown") — the one field that
- * carries real signal is `position`, which the source pipeline mislabels:
- * it holds API-Football's status text ("Missing Fixture", "Questionable", …)
- * rather than a playing position. Derive a real severity from that text so
- * the UI badge isn't permanently "?".
+ * Absences come from `fixture_absences`: one document per fixture (keyed by the
+ * API-Football fixture id) with everyone reported out of that match, replaced by
+ * the daily fetch_injuries job. The older `injuries` collection holds only one
+ * row per player, for the first match they ever missed, so it can't say who is
+ * out now.
  */
-export type InjurySeverity = "suspension" | "high" | "medium" | "low" | "international" | "unknown";
+export type InjurySeverity = "suspension" | "high" | "medium";
 
-const KNOWN: readonly InjurySeverity[] = ["suspension", "high", "medium", "low", "international", "unknown"];
+export interface FixtureAbsences {
+  _id: number;
+  fixtureDate: string;
+  updatedAt: string;
+  players: { playerId: number; playerName: string | null; afTeamId: number; status: "out" | "doubtful"; reason: string | null }[];
+}
 
-export function deriveInjurySeverity(raw: { severity?: string | null; position?: string | null }): InjurySeverity {
-  const s = raw.severity;
-  if (s && (KNOWN as readonly string[]).includes(s) && s !== "unknown") return s as InjurySeverity;
-  const p = String(raw.position ?? "").toLowerCase();
-  if (p.includes("suspend")) return "suspension";
-  if (p.includes("miss")) return "high";
-  if (p.includes("question") || p.includes("doubt")) return "medium";
-  if (p.includes("international") || p.includes("intl")) return "international";
-  return "unknown";
+export interface Absence {
+  playerId: number;
+  playerName: string | null;
+  severity: InjurySeverity;
+  reason: string | null;
+}
+
+/** An upcoming match's list older than this means the daily job has stopped, so it isn't shown. */
+const MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+
+const RANK: Record<InjurySeverity, number> = { suspension: 0, high: 1, medium: 2 };
+
+function severityOf(p: FixtureAbsences["players"][number]): InjurySeverity {
+  if (/\bcards?\b|suspen/i.test(p.reason ?? "")) return "suspension";
+  return p.status === "doubtful" ? "medium" : "high";
+}
+
+/** One team's absences for one fixture, or null when there is no usable list for it. */
+export function teamAbsences(doc: FixtureAbsences | null, afTeamId: number | null, now = Date.now()): Absence[] | null {
+  if (!doc || afTeamId == null) return null;
+  if (Date.parse(doc.fixtureDate) > now && now - Date.parse(doc.updatedAt) > MAX_AGE_MS) return null;
+  return doc.players
+    .filter((p) => p.afTeamId === afTeamId)
+    .map((p) => ({ playerId: p.playerId, playerName: p.playerName, severity: severityOf(p), reason: p.reason }))
+    .sort((a, b) => RANK[a.severity] - RANK[b.severity]);
 }

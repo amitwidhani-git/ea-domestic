@@ -10,7 +10,7 @@ import VirginBetPromo from "@/components/VirginBetPromo";
 import Bet247Promo from "@/components/Bet247Promo";
 import MatchTeaser, { linkText } from "@/components/match/MatchTeaser";
 import type { League } from "@/lib/types";
-import { deriveInjurySeverity, type InjurySeverity } from "@/lib/injuries";
+import { teamAbsences, type FixtureAbsences, type InjurySeverity } from "@/lib/injuries";
 import { decodeParam } from "@/lib/decodeParam";
 import { cache } from "react";
 import { seoTeamName, pct, ukDay } from "@/lib/seo";
@@ -63,6 +63,7 @@ interface MatchDoc {
   homeTeamId: string;
   awayTeamId: string;
   status: string;
+  sourceRefs?: { apiFootballFixtureId?: number };
 }
 
 // Raw "predictions" doc shape — matches the field names already relied on
@@ -100,28 +101,10 @@ interface UpcomingFixture {
   awayName: string;
 }
 
-interface InjuryDoc {
-  teamId: string;
-  playerId: number;
-  playerName: string;
-  position: "Goalkeeper" | "Defender" | "Midfielder" | "Attacker";
-  injuryType: string;
-  severity: InjurySeverity;
-  reason: string;
-  updatedAt: string;
-}
-
-const SEVERITY_ORDER: Record<InjurySeverity, number> = {
-  suspension: 0, high: 1, medium: 2, low: 3, international: 4, unknown: 5,
-};
-
 const SEVERITY_BADGE: Record<InjurySeverity, { label: string; className: string }> = {
   suspension: { label: "SUSP", className: "border-loss text-loss" },
   high: { label: "OUT", className: "border-warn/60 text-warn" },
   medium: { label: "DOUBT", className: "border-caution/60 text-caution" },
-  low: { label: "50/50", className: "border-muted text-muted" },
-  international: { label: "INTL", className: "border-info/60 text-info" },
-  unknown: { label: "?", className: "border-muted text-muted" },
 };
 
 async function getTeam(teamId: string): Promise<TeamDoc | null> {
@@ -171,12 +154,13 @@ async function getUpcomingFixtures(teamId: string): Promise<UpcomingFixture[]> {
   }));
 }
 
-async function getInjuries(teamId: string): Promise<InjuryDoc[]> {
-  const injuries = await (await db())
-    .collection<InjuryDoc>("injuries")
-    .find({ teamId })
-    .toArray();
-  return injuries.sort((a, b) => SEVERITY_ORDER[deriveInjurySeverity(a)] - SEVERITY_ORDER[deriveInjurySeverity(b)]);
+/** Who is reported out of the club's next match, or null when there is no list for it. */
+async function getAbsences(next: MatchDoc | undefined, afTeamId: number | null) {
+  const fixtureId = next?.sourceRefs?.apiFootballFixtureId;
+  if (fixtureId == null) return null;
+  const doc = await (await db()).collection<FixtureAbsences>("fixture_absences").findOne({ _id: fixtureId });
+  const players = teamAbsences(doc, afTeamId);
+  return doc && players ? { players, updatedAt: doc.updatedAt } : null;
 }
 
 async function getModelRatings(teamId: string): Promise<{ att: number | null; deff: number | null }> {
@@ -287,13 +271,14 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
   const team = await getTeamOnce(teamId);
   if (!team) notFound();
 
-  const [news, fixtures, ratings, injuries, recentReports] = await Promise.all([
+  const [news, fixtures, ratings, recentReports] = await Promise.all([
     getClubNews(teamId),
     getUpcomingOnce(teamId),
     getModelRatings(teamId),
-    getInjuries(teamId),
     getRecentReports({ teamId }, 5),
   ]);
+  const nextFixture = fixtures[0];
+  const absences = await getAbsences(nextFixture?.match, team.aliases?.apiFootball ?? null);
 
   return (
     <div className="space-y-10">
@@ -388,37 +373,33 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
       {/* ── SQUAD ABSENCES ───────────────────────────────────────── */}
       <section>
         <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Squad Absences</h2>
-        {injuries.length === 0 ? (
-          <p className="mt-4 font-body text-[13px] text-muted">No injury data available for this club.</p>
+        {!absences ? (
+          <p className="mt-4 font-body text-[13px] text-muted">No team news available for this club&apos;s next match.</p>
         ) : (
           <>
-            <div className="mt-4 divide-y divide-line/60 border border-line">
-              {injuries.map((inj) => {
-                const severity = deriveInjurySeverity(inj);
-                return (
-                  <div key={`${inj.playerId}-${inj.severity}`} className="flex items-center gap-3 px-4 py-2">
+            <p className="mt-1 font-body text-[13px] text-muted">
+              For {nextFixture.homeName} v {nextFixture.awayName}, {kickoffLabel(nextFixture.match.kickoffUtc)}
+            </p>
+            {absences.players.length === 0 ? (
+              <p className="mt-4 font-body text-[13px] text-muted">No reported absences.</p>
+            ) : (
+              <div className="mt-4 divide-y divide-line/60 border border-line">
+                {absences.players.map((inj) => (
+                  <div key={inj.playerId} className="flex items-center gap-3 px-4 py-2">
                     <span
-                      className={`inline-block flex-shrink-0 border px-1.5 py-0.5 font-data text-[9px] uppercase tracking-widest ${SEVERITY_BADGE[severity].className}`}
+                      className={`inline-block flex-shrink-0 border px-1.5 py-0.5 font-data text-[9px] uppercase tracking-widest ${SEVERITY_BADGE[inj.severity].className}`}
                     >
-                      {SEVERITY_BADGE[severity].label}
+                      {SEVERITY_BADGE[inj.severity].label}
                     </span>
                     <p className="font-body text-[13px] text-ink">
                       {inj.playerName}
-                      {inj.position && <><span className="text-muted"> · </span>{inj.position}</>}
-                      {inj.injuryType && inj.injuryType.toLowerCase() !== "unknown" && <><span className="text-muted"> · </span>{inj.injuryType}</>}
+                      {inj.reason && <><span className="text-muted"> · </span>{inj.reason}</>}
                     </p>
                   </div>
-                );
-              })}
-            </div>
-            <p className="mt-3 font-data text-xs text-muted">
-              Last updated: {formatUpdatedAt(
-                injuries.reduce((latest, i) => (i.updatedAt > latest ? i.updatedAt : latest), injuries[0].updatedAt)
-              )}
-            </p>
-            <p className="mt-1 font-data text-xs text-muted">
-              Injury data from Thursday/Friday press conferences only
-            </p>
+                ))}
+              </div>
+            )}
+            <p className="mt-3 font-data text-xs text-muted">Last updated: {formatUpdatedAt(absences.updatedAt)}</p>
           </>
         )}
       </section>
