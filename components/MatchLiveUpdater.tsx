@@ -29,6 +29,8 @@ import MatchReport from "@/components/match/MatchReport";
 import MatchPreview from "@/components/match/MatchPreview";
 import { GoalsChart } from "@/components/match/PreviewCharts";
 import InlinePickPrice from "@/components/match/InlinePickPrice";
+import StatsPack from "@/components/match/StatsPack";
+import type { StatsPack as StatsPackData } from "@/lib/statsPackCore";
 import { planSections } from "@/lib/matchReports/sectionTopics";
 
 const FEED_MARKET_TIP = "The bookmaker's own probability with its margin removed";
@@ -46,9 +48,9 @@ const OFF_LABEL: Record<string, string> = { PST: "Postponed", CANC: "Cancelled",
 const LIVE_FEED_POLL_MS = 30_000;
 
 // One scrolling page with a sticky jump bar replaces the tabs (spec v3 4.4).
-type SectionKey = "odds" | "events" | "lineups" | "h2h" | "stats" | "preview" | "faq";
+type SectionKey = "odds" | "pack" | "events" | "lineups" | "h2h" | "stats" | "preview" | "faq";
 const SECTION_LABEL: Record<SectionKey, string> = {
-  odds: "Odds", events: "Events", lineups: "Lineups", h2h: "Head to head", stats: "Stats", preview: "Before the match", faq: "FAQ",
+  odds: "Odds", pack: "Stats pack", events: "Events", lineups: "Lineups", h2h: "Head to head", stats: "Stats", preview: "Before the match", faq: "FAQ",
 };
 /** Site header height (60px + 1px border); the sticky bar sits directly under it. */
 const STICKY_TOP = 61;
@@ -198,7 +200,7 @@ function num(v: number | string | null | undefined): number {
   return 0;
 }
 export default function MatchLiveUpdater({
-  matchId, initialData, related: relatedFixtures, affiliate, report, preview, reportUrl, next, relatedSignals,
+  matchId, initialData, related: relatedFixtures, affiliate, report, preview, reportUrl, next, relatedSignals, statsPack,
 }: {
   matchId: string;
   initialData: MatchDetail;
@@ -213,6 +215,8 @@ export default function MatchLiveUpdater({
   next?: { home?: NextMatch; away?: NextMatch };
   /** Report pilot: homepage fixture cards for the teams' next matches and more of this league. */
   relatedSignals?: { next: EvSignal[]; more: EvSignal[] };
+  /** Streamed in after the page; null once the match is over. */
+  statsPack: Promise<StatsPackData | null> | null;
 }) {
   const [data, setData] = useState<MatchDetail>(initialData);
   const status = data.fixture.status ?? "";
@@ -376,19 +380,23 @@ export default function MatchLiveUpdater({
   const hasH2H = !!h2h && (h2h.meetings.length > 0 || h2h.homeWins + h2h.draws + h2h.awayWins > 0);
   // Left column: match feed + lineups (pre-match: lineups if published, else head to head).
   const leftKeys = (phase === "PRE"
-    ? ([data.lineups ? "lineups" : null, hasH2H ? "h2h" : null] as (SectionKey | null)[])
+    ? ([statsPack ? "pack" : null, data.lineups ? "lineups" : null, hasH2H ? "h2h" : null] as (SectionKey | null)[])
     // Events: always while live (the feed fills in); at full time only when event data exists.
     : ([phase === "LIVE" || feedEvents.length > 0 ? "events" : null, data.lineups ? "lineups" : null] as (SectionKey | null)[])).filter((k): k is SectionKey => k !== null);
   // Below, left two thirds: stats, preview (pre-match: preview first), FAQ. Right third: related fixtures.
   // Report pilot: the pre-match material ("Before the match") goes to the very end, after the FAQ.
-  const belowKeys = (phase === "PRE" ? (["preview", "stats", "faq"] as SectionKey[]) : reportPilot ? (["stats", "faq", "preview"] as SectionKey[]) : (["stats", "preview", "faq"] as SectionKey[]))
-    .filter((k) => k !== "stats" || !!data.stats);
+  const belowKeys = (phase === "PRE" ? (["preview", "stats", "faq"] as SectionKey[]) : reportPilot ? (["stats", "faq", "preview"] as SectionKey[]) : (["stats", "pack", "preview", "faq"] as SectionKey[]))
+    .filter((k) => (k !== "stats" || !!data.stats) && (k !== "pack" || (!!statsPack && phase === "LIVE")));
   const order: SectionKey[] = ["odds", ...leftKeys, ...belowKeys];
   const orderKey = order.join(",");
   // Once the full report is live it already covers the result, so this section reverts to "Preview".
   // "Before the match" everywhere, except a finished match with no report yet, where the block opens with the result.
   const sectionLabel = (k: SectionKey) => (k === "preview" && phase === "POST" && !report ? "Result and preview" : SECTION_LABEL[k]);
   const node: Record<Exclude<SectionKey, "odds">, React.ReactNode> = {
+    pack: statsPack ? (
+      <StatsPack pack={statsPack} data={data} rows={marketPhase === "PRE" ? oddsRows : null} affiliate={affiliate?.affiliate ?? null}
+        markets={feedPreMatch ? [...(liveFt ? [liveFt] : []), ...moreMarkets(feedMarkets, nowTick)] : []} />
+    ) : null,
     events: <MatchFeed events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} colors={TEAM_COLORS} />,
     lineups: data.lineups ? <LineupsModule lineups={data.lineups} events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} /> : null,
     h2h: <H2HTab data={data} colors={TEAM_COLORS} />,
@@ -654,8 +662,10 @@ export default function MatchLiveUpdater({
           }
           return (
             <>
+              {/* The stats pack needs the full width for its table and card. */}
+              {sideKeys.includes("pack") && section("pack")}
               <div className="grid gap-x-10 gap-y-10 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-start">
-                <div className="min-w-0 space-y-10">{withLatePreview(sideKeys)}</div>
+                <div className="min-w-0 space-y-10">{withLatePreview(sideKeys.filter((k) => k !== "pack"))}</div>
                 {related}
               </div>
               {restKeys.includes("faq") && section("faq")}

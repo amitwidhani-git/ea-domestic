@@ -17,6 +17,7 @@ import { getKickoffPrices, getMatchMarkets, getPredictionLambdas } from "@/lib/a
 import type { MatchAffiliateData } from "@/lib/affiliateMatch";
 import { buildNextMatches, getPublishedPreview, getPublishedReport } from "@/lib/matchReports/data";
 import { reportMetadata } from "@/lib/matchReports/seo";
+import { getStatsPack } from "@/lib/statsPack";
 import type { StoredReport } from "@/lib/matchReports/types";
 
 /** Affiliate-feed prices for the match page (FEATURE_AFFILIATE_LIVE_ODDS); undefined when off or not linked. */
@@ -88,6 +89,16 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
 
   const isLive = detail.fixture.status === "LIVE";
 
+  // Not awaited: the stats pack streams in, so it never holds up the rest of the page.
+  const { league, season, kickoffUtc, status } = detail.fixture;
+  const statsPack = status !== "FINISHED" && league && season && kickoffUtc
+    ? getStatsPack({
+        matchId: detail.fixture.matchId, league, season, kickoffUtc,
+        home: { id: detail.homeTeam.id, apiFootballId: detail.homeTeam.apiFootballId },
+        away: { id: detail.awayTeam.id, apiFootballId: detail.awayTeam.apiFootballId },
+      })
+    : null;
+
   // Related fixtures from the existing upcoming-fixtures loader: same league next kick-offs and each team's next match.
   const upcoming = (await getFixtures()).map((f) => f.fixture).filter((f) => f.match_id !== matchId);
   const homeNext = upcoming.find((f) => f.home_team_id === detail.homeTeam.id || f.away_team_id === detail.homeTeam.id) ?? null;
@@ -136,7 +147,7 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventSchema).replace(/</g, "\\u003c") }} />
       <MatchLiveUpdater
         matchId={matchId} initialData={detail} isLive={isLive} related={related} affiliate={affiliate}
-        report={report} preview={preview} reportUrl={reportUrl} next={next} relatedSignals={relatedSignals}
+        report={report} preview={preview} reportUrl={reportUrl} next={next} relatedSignals={relatedSignals} statsPack={statsPack}
       />
       <FooterPromoCarousel />
     </div>
