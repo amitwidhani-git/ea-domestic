@@ -3,10 +3,11 @@ import { useState } from "react";
 import { formatMinute, type MatchEvent } from "@/lib/matchEvents";
 import type { LineupPlayer, LineupTeam } from "@/lib/matchDetail";
 import { shortCode } from "@/lib/marketDisplay";
+import { cleanName } from "@/lib/statsPackCore";
 
 type Side = "home" | "away";
 
-const lastName = (n: string | null) => (n ?? "").split(" ").slice(-1)[0];
+const lastName = (n: string | null) => cleanName(n ?? "").split(" ").slice(-1)[0];
 
 /** Cards and substitutions for a player, matched by name against the match events. */
 function playerEvents(events: MatchEvent[], side: Side, name: string | null) {
@@ -101,7 +102,7 @@ export default function LineupsModule({ lineups, events, homeName, awayName }: {
             return (
               <li key={`${p.number}-${p.name}`} className="flex items-center gap-2">
                 <span className="w-6 text-right text-muted">{p.number ?? ""}</span>
-                <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                <span className="min-w-0 flex-1 truncate">{cleanName(p.name ?? "")}</span>
                 {(ev.red || ev.yellow) && <CardIcon red={ev.red} />}
                 <span className="w-4 text-[10px] text-muted">{p.pos ?? ""}</span>
               </li>
@@ -116,7 +117,7 @@ export default function LineupsModule({ lineups, events, homeName, awayName }: {
           <ul className="space-y-0.5 font-data text-xs">
             {cameOn.map(({ p, ev }) => (
               <li key={`${p.number}-${p.name}`} className="flex gap-2">
-                <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                <span className="min-w-0 flex-1 truncate">{cleanName(p.name ?? "")}</span>
                 <span className="text-muted">{formatMinute(ev!.minute, ev!.extra)}</span>
               </li>
             ))}

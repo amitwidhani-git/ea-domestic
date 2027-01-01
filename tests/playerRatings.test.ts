@@ -14,6 +14,10 @@ describe("teamRatings", () => {
     expect(teamRatings([p(1, { minutes: null }), p(2, { minutes: 0 })], 66)).toEqual([]);
   });
 
+  it("shows apostrophes the feed sends as HTML codes", () => {
+    expect(teamRatings([p(1, { playerName: "C. O&apos;Brien" })], 66)[0].name).toBe("C. O’Brien");
+  });
+
   it("returns nothing when the team has no API-Football number", () => {
     expect(teamRatings([p(1, { teamId: null })], null)).toEqual([]);
   });
