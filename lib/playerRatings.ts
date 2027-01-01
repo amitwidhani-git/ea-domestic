@@ -1,3 +1,5 @@
+import { cleanName } from "@/lib/statsPackCore";
+
 /** One player's line in the full-time ratings table. */
 export interface PlayerRating {
   id: number | string;
@@ -29,7 +31,7 @@ export function teamRatings(playerStats: Doc[], apiFootballId: number | null): P
     .map((p) => {
       const rating = parseFloat(p.rating);
       return {
-        id: p.playerId ?? p.playerName, name: p.playerName ?? "Unknown", position: p.position ?? null, started: p.started ?? null,
+        id: p.playerId ?? p.playerName, name: cleanName(p.playerName ?? "Unknown"), position: p.position ?? null, started: p.started ?? null,
         minutes: p.minutes, rating: Number.isFinite(rating) ? rating : null,
         goals: p.goals ?? 0, assists: p.assists ?? 0, shots: p.shots ?? 0,
         yellow: (p.yellowCards ?? 0) > 0, red: (p.redCards ?? 0) > 0,

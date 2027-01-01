@@ -1,3 +1,5 @@
+import { cleanName } from "@/lib/statsPackCore";
+
 /**
  * Absences come from `fixture_absences`: one document per fixture (keyed by the
  * API-Football fixture id) with everyone reported out of that match, replaced by
@@ -37,6 +39,6 @@ export function teamAbsences(doc: FixtureAbsences | null, afTeamId: number | nul
   if (Date.parse(doc.fixtureDate) > now && now - Date.parse(doc.updatedAt) > MAX_AGE_MS) return null;
   return doc.players
     .filter((p) => p.afTeamId === afTeamId)
-    .map((p) => ({ playerId: p.playerId, playerName: p.playerName, severity: severityOf(p), reason: p.reason }))
+    .map((p) => ({ playerId: p.playerId, playerName: p.playerName && cleanName(p.playerName), severity: severityOf(p), reason: p.reason }))
     .sort((a, b) => RANK[a.severity] - RANK[b.severity]);
 }
