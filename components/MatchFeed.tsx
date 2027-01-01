@@ -10,7 +10,11 @@ const MOBILE_VISIBLE = 5;
  * left border in the team's colour. Scrolls inside its column on desktop;
  * on smaller screens shows the first few with "Show more".
  */
-export default function MatchFeed({ events, homeName, awayName }: { events: MatchEvent[]; homeName: string; awayName: string }) {
+export default function MatchFeed({ events, homeName, awayName, colors }: {
+  events: MatchEvent[]; homeName: string; awayName: string;
+  /** Optional team colours for the side markers (report pilot: the market chart's). */
+  colors?: { home: string; away: string };
+}) {
   const [filter, setFilter] = useState<"key" | "all">("key");
   const [expanded, setExpanded] = useState(false);
   const list = [...events].reverse().filter((e) => filter === "all" || KEY_EVENT.test(`${e.type ?? ""} ${e.detail ?? ""}`));
@@ -31,7 +35,8 @@ export default function MatchFeed({ events, homeName, awayName }: { events: Matc
         <ul className="space-y-1.5 xl:max-h-[calc(100vh-180px)] xl:overflow-y-auto xl:pr-1">
           {list.map((e, i) => (
             <li key={i}
-              className={`${!expanded && i >= MOBILE_VISIBLE ? "hidden xl:block" : "block"} border-l-2 py-1 pl-2.5 ${e.side === "away" ? "border-[var(--info)]" : e.side === "home" ? "border-[var(--accent)]" : "border-line"}`}>
+              className={`${!expanded && i >= MOBILE_VISIBLE ? "hidden xl:block" : "block"} border-l-2 py-1 pl-2.5 ${e.side === "away" ? "border-[var(--warn)]" : e.side === "home" ? "border-[var(--info)]" : "border-line"}`}
+              style={colors && (e.side === "home" || e.side === "away") ? { borderLeftColor: colors[e.side] } : undefined}>
               <div className="flex items-center gap-1.5 font-data text-[11px]">
                 <span className="w-9 shrink-0 text-muted">{formatMinute(e.minute, e.extra)}</span>
                 <span>{eventIcon(e)}</span>

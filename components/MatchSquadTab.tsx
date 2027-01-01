@@ -255,12 +255,17 @@ export function FormRow({ team, form }: { team: string; form: FormResult[] }) {
         <p className="mt-1 font-data text-xs text-muted">No recent results.</p>
       ) : (
         <>
+          {/* Newest first (sorted by kick-off, latest on the left); the line marks the latest game. */}
           <div className="mt-2 flex flex-wrap gap-1">
             {form.map((f, i) => (
-              <span key={i}
-                title={`vs ${f.opponent} (${f.homeOrAway}) ${f.goalsFor}-${f.goalsAgainst}`}
-                className={`flex h-6 w-6 items-center justify-center rounded-full border font-data text-[10px] font-semibold ${pillClass(f.result)}`}>
-                {f.result}
+              <span key={i} className="flex flex-col items-center">
+                <span
+                  title={`${i === 0 ? "Latest: " : ""}vs ${f.opponent} (${f.homeOrAway}) ${f.goalsFor}-${f.goalsAgainst}`}
+                  className={`flex h-6 w-6 items-center justify-center rounded-full border font-data text-[10px] font-semibold ${pillClass(f.result)}`}>
+                  {f.result}
+                  {i === 0 && <span className="sr-only"> (latest game)</span>}
+                </span>
+                <span aria-hidden="true" className={`mt-1 h-0.5 w-4 rounded-full ${i === 0 ? "bg-ink/70" : "bg-transparent"}`} />
               </span>
             ))}
           </div>

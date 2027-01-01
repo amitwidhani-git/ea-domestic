@@ -8,8 +8,8 @@ import { NL_TIER_LABEL, nlTierFromRound } from "@/lib/leagues";
 import { trackAffiliateClick } from "@/lib/gtag";
 import LeagueBadge from "@/components/LeagueBadge";
 import BookmakerLogo from "@/components/BookmakerLogo";
-import { bookmakerName } from "@/lib/bookmakers";
-import { LEAGUE_NAMES, type EvOutcome, type EvSignal } from "@/lib/types";
+import { bookmakerName, isExchange } from "@/lib/bookmakers";
+import { LEAGUE_NAMES, type EvOutcome, type EvSignal, type PriceQuote } from "@/lib/types";
 import type { CtaAffiliate } from "@/lib/affiliates";
 import { SIDES, TOOLTIP, fmtPp, pct, shortCode } from "@/lib/marketDisplay";
 import { AdMark, FEED_BOOK_NAME, FeedLogo, FeedPriceLink, PriceTime, SuspendedPrice } from "@/components/AffiliatePrice";
@@ -116,64 +116,82 @@ function outcomeName(signal: EvSignal, o: EvOutcome): string {
   return o.selection === "draw" ? "Draw" : o.selection === "home" ? signal.home_team : signal.away_team;
 }
 
-// ---- EdgeIQ model / Market now / Best odds table ---------------------------
-// Best odds cell: the best price at a partner bookmaker is the tracked link
-// (same /go/ route and affiliate_click event as before). With no partner
-// price for that outcome, the best other bookmaker's price is shown, named,
-// with no link, so a price is never attributed to a stand-in partner.
-function OddsCell({ signal, outcome, oddsFmt, highlight, refined = false }: { signal: EvSignal; outcome: EvOutcome; oddsFmt: OddsFormat; highlight: boolean; refined?: boolean }) {
-  const feed = outcome.feed;
-  // Live affiliate price (flag on): links via /go/<affiliate>?sel=… when it is the best or only live price.
-  if (feed?.isBest && feed.href && feed.odds != null) {
+// ---- EdgeIQ / Market / Bookmaker / Exchange ----------------------------------
+// Bookmaker and exchange prices sit in separate columns: an exchange (Matchbook,
+// Betfair Exchange) is a different product, with commission on winnings, and its
+// prices would otherwise win nearly every "best odds" slot. Each column shows its
+// best price, partners first; a partner price is the tracked /go/ link, anything
+// else is shown named with no link, so a price is never attributed to a stand-in.
+type PriceKind = "book" | "exchange";
+
+function quoteFor(o: EvOutcome, kind: PriceKind): PriceQuote | null {
+  if (o.book !== undefined || o.exchange !== undefined) return (kind === "book" ? o.book : o.exchange) ?? null;
+  // Rows cached before the split: the old single best price goes in whichever column it belongs to.
+  if (!(o.best_price > 0)) return null;
+  const q = { price: o.best_price, bookmaker: o.best_bookmaker, cta: o.cta && !o.cta.isFallback ? o.cta : null };
+  return isExchange(o.best_bookmaker) === (kind === "exchange") ? q : null;
+}
+
+function PriceCell({ signal, outcome, kind, oddsFmt, highlight, refined = false }: { signal: EvSignal; outcome: EvOutcome; kind: PriceKind; oddsFmt: OddsFormat; highlight: boolean; refined?: boolean }) {
+  const q = quoteFor(outcome, kind);
+  // Logo sits right beside the price; every price in a column reserves the same width (wider only
+  // when that column has a price of 10 or more), so logos and prices line up without a big gap.
+  const wide = SIDES.some((s) => { const x = quoteFor(signal.outcomes[s], kind); return !!x && x.price >= 10; });
+  const price = (v: number) => <span className={`inline-block text-right ${wide ? "min-w-[2.9em]" : "min-w-[2.3em]"}`}>{showPrice(v, oddsFmt)}</span>;
+  const btn = `relative z-20 flex w-full items-center justify-end gap-1 whitespace-nowrap rounded-[8px] py-1 pl-1.5 pr-2.5 font-data sm:gap-1.5 sm:pl-2 sm:pr-3 text-[13px] tabular-nums ${refined ? "font-semibold" : "font-bold"} transition-[filter] hover:brightness-105 active:brightness-95 ${
+    highlight ? "bg-[var(--ea-signal)] text-accent-fg" : "border border-line text-ink hover:border-muted"
+  }`;
+  const feed = kind === "book" ? outcome.feed : undefined;
+  // Live affiliate bookmaker price (flag on): used when it matches or beats the best bookmaker price.
+  if (feed?.href && feed.odds != null && feed.odds >= (q?.price ?? 0)) {
     return (
       <FeedPriceLink
         href={feed.href} affiliate={feed.affiliate} odds={feed.odds} updatedAt={feed.updatedAt}
         outcomeLabel={outcome.selection === "draw" ? "the draw" : outcomeName(signal, outcome)}
-        matchId={signal.match_id} league={signal.league}
-        className={`relative z-20 inline-flex items-center justify-end gap-1.5 rounded-[8px] px-2 py-1 font-data text-[13px] ${refined ? "font-semibold" : "font-bold"} transition-[filter] hover:brightness-105 active:brightness-95 ${
-          highlight ? "bg-[var(--ea-signal)] text-accent-fg" : "border border-line text-ink hover:border-muted"
-        }`}
+        matchId={signal.match_id} league={signal.league} className={btn}
       >
         <FeedLogo affiliate={feed.affiliate} />
-        {showPrice(feed.odds, oddsFmt)}
+        {price(feed.odds)}
       </FeedPriceLink>
     );
   }
-  if (feed?.suspended && !(outcome.best_price > 0)) return <SuspendedPrice />;
-  if (!(outcome.best_price > 0)) return <span className="font-data text-xs text-muted">-</span>;
-  if (outcome.cta && !outcome.cta.isFallback) {
+  if (feed?.suspended && !q) return <SuspendedPrice />;
+  if (!q) return <span className="font-data text-xs text-muted">-</span>;
+  if (q.cta) {
     return (
       <a
-        href={`/go/${outcome.cta.affiliateId}`} rel="sponsored nofollow" target="_blank"
-        onClick={() => trackAffiliateClick({ bookmaker: outcome.cta!.affiliateId, matchId: signal.match_id, league: signal.league, odds: outcome.best_price })}
-        title={`${bookmakerName(outcome.cta.affiliateId)} ${showPrice(outcome.best_price, oddsFmt)}`}
-        className={`relative z-20 inline-flex items-center justify-end gap-1.5 rounded-[8px] px-2 py-1 font-data text-[13px] ${refined ? "font-semibold" : "font-bold"} transition-[filter] hover:brightness-105 active:brightness-95 ${
-          highlight ? "bg-[var(--ea-signal)] text-accent-fg" : "border border-line text-ink hover:border-muted"
-        }`}
+        href={`/go/${q.cta.affiliateId}`} rel="sponsored nofollow" target="_blank"
+        onClick={() => trackAffiliateClick({ bookmaker: q.cta!.affiliateId, matchId: signal.match_id, league: signal.league, odds: q.price, placement: kind === "exchange" ? "exchange_column" : "bookmaker_column" })}
+        title={`${bookmakerName(q.cta.affiliateId)} ${showPrice(q.price, oddsFmt)}`}
+        className={btn}
       >
-        <BookmakerLogo cta={outcome.cta} name={bookmakerName(outcome.cta.affiliateId)} />
-        {showPrice(outcome.best_price, oddsFmt)}
+        <BookmakerLogo cta={q.cta} name={bookmakerName(q.cta.affiliateId)} />
+        {price(q.price)}
       </a>
     );
   }
   return (
-    <span className="inline-flex items-center justify-end gap-1.5 px-2 py-1 font-data text-[13px] text-muted" title={fmtBook(outcome.best_bookmaker)}>
-      <span className={refined ? "max-w-[64px] truncate text-[10.5px]" : "max-w-[64px] truncate text-[9.5px] uppercase tracking-wide"}>{fmtBook(outcome.best_bookmaker)}</span>
-      {showPrice(outcome.best_price, oddsFmt)}
+    <span className="flex w-full items-center justify-end gap-1.5 whitespace-nowrap px-2 py-1 font-data text-[13px] tabular-nums text-muted" title={fmtBook(q.bookmaker)}>
+      <span className="max-w-[40px] truncate text-[10.5px]">{fmtBook(q.bookmaker)}</span>
+      {price(q.price)}
     </span>
   );
 }
 
+const EXCHANGE_TIP = "Betting exchange: you bet against other punters, and commission is charged on winnings.";
+const BOOKMAKER_TIP = "Best price from a bookmaker (our partners first).";
+
 function OutcomeTable({ signal, oddsFmt }: { signal: EvSignal; oddsFmt: OddsFormat }) {
-  const th = "pb-1.5 text-right font-data text-[9.5px] font-semibold uppercase tracking-widest text-[var(--ea-muted)]";
+  const th = "whitespace-nowrap pb-1.5 text-right font-body text-[11px] font-medium text-[var(--ea-muted)]";
   return (
-    <table className="mb-3 w-full table-fixed border-collapse">
+    <table className="mb-3 w-full table-fixed border-collapse tabular-nums">
       <thead>
         <tr>
-          <th className={`${th} w-[34%] text-left`}><span className="sr-only">Outcome</span></th>
-          <th className={th} title={TOOLTIP.model}>EdgeIQ<span className="hidden sm:inline"> model</span></th>
-          <th className={th} title={TOOLTIP.marketNow}><span className="sm:hidden">Mkt</span><span className="hidden sm:inline">Market now</span></th>
-          <th className={`${th} w-[30%]`} title={TOOLTIP.bestOdds}><span className="sm:hidden">Odds</span><span className="hidden sm:inline">Best odds</span></th>
+          <th className={`${th} text-left`}><span className="sr-only">Outcome</span></th>
+          <th className={`${th} w-[46px]`} title={TOOLTIP.model}>EdgeIQ</th>
+          <th className={`${th} w-[50px]`} title={TOOLTIP.marketNow}>Market</th>
+          <th className={`${th} w-[86px]`} title={BOOKMAKER_TIP}>Bookmaker</th>
+          <th className={`${th} w-[94px]`} title={EXCHANGE_TIP}>Exchange</th>
         </tr>
       </thead>
       <tbody>
@@ -183,17 +201,19 @@ function OutcomeTable({ signal, oddsFmt }: { signal: EvSignal; oddsFmt: OddsForm
           const isPick = signal.model.selection === sel;
           return (
             <tr key={sel} className="border-t border-line/60">
-              <td className="py-1.5 pr-2">
-                <span className="flex min-w-0 items-center gap-1.5 font-body text-[13px] font-semibold">
-                  <span className="truncate sm:hidden">{shortCode(name)}</span>
-                  <span className="hidden truncate sm:inline">{name}</span>
-                  {isPick && <span className="shrink-0 rounded bg-[var(--ea-pick)]/15 text-[var(--ea-pick)] px-1 py-px font-data text-[8.5px] font-bold uppercase tracking-wide">Pick</span>}
+              <td className="py-1.5 pr-1">
+                <span className="flex min-w-0 items-center gap-1 font-body text-[13px] font-semibold">
+                  <span className="truncate">{shortCode(name)}</span>
+                  {isPick && <span className="shrink-0 rounded bg-[var(--ea-pick)]/15 text-[var(--ea-pick)] px-1 py-px font-body text-[10px] font-semibold">Pick</span>}
                 </span>
               </td>
-              <td className="py-1.5 text-right font-data text-[13.5px] font-semibold text-[var(--ea-model)]">{pct(o.model_prob)}</td>
-              <td className="py-1.5 text-right font-data text-[13.5px] text-[var(--ea-market)]" title={o.feed ? marketTip(o) : undefined}>{pct(o.market_prob)}</td>
+              <td className="py-1.5 text-right font-data text-[13px] font-semibold text-[var(--ea-model)]">{pct(o.model_prob)}</td>
+              <td className="py-1.5 text-right font-data text-[13px] text-[var(--ea-market)]" title={o.feed ? marketTip(o) : undefined}>{pct(o.market_prob)}</td>
               <td className="py-1.5 pl-2 text-right">
-                <OddsCell signal={signal} outcome={o} oddsFmt={oddsFmt} highlight={signal.hasValue !== false && sel === signal.bestValue.selection} />
+                <PriceCell signal={signal} outcome={o} kind="book" oddsFmt={oddsFmt} highlight={signal.hasValue !== false && sel === signal.bestValue.selection} />
+              </td>
+              <td className="py-1.5 pl-3 text-right">
+                <PriceCell signal={signal} outcome={o} kind="exchange" oddsFmt={oddsFmt} highlight={false} />
               </td>
             </tr>
           );
@@ -232,33 +252,35 @@ function ValueSignalPill({ signal, refined = false }: { signal: EvSignal; refine
 // ---- homepage feed row -----------------------------------------------------
 // Desktop feed columns, shared with the list header in EdgesExplorer so every
 // fixture's EdgeIQ / market / odds columns line up under one set of labels.
-export const FEED_COLS = "lg:grid-cols-[128px_minmax(0,1fr)_440px] xl:grid-cols-[140px_minmax(0,1fr)_500px]";
-export const FEED_NUM_COLS = "lg:grid-cols-[minmax(0,1fr)_64px_72px_100px] xl:grid-cols-[minmax(0,1fr)_72px_80px_108px]";
+export const FEED_COLS = "lg:grid-cols-[128px_minmax(0,1fr)_520px] xl:grid-cols-[140px_minmax(0,1fr)_600px]";
+export const FEED_NUM_COLS = "lg:grid-cols-[minmax(0,1fr)_60px_64px_100px_116px] xl:grid-cols-[minmax(0,1fr)_68px_72px_108px_124px]";
 
 // Outcome-per-row table (name · EdgeIQ · market · best odds) at every width; the
 // column labels sit in each block below lg and once over the whole feed on lg.
 const ROW = ["row-start-2", "row-start-3", "row-start-4"];
 
 function FeedOutcomes({ signal, oddsFmt }: { signal: EvSignal; oddsFmt: OddsFormat }) {
-  const th = "row-start-1 pb-1.5 text-right font-body text-[11px] font-medium text-[var(--ea-muted)] lg:hidden";
+  // Column labels never wrap or shrink: whitespace-nowrap, and phone widths sized so the full words fit.
+  const th = "row-start-1 whitespace-nowrap pb-1.5 text-right font-body text-[11px] font-medium text-[var(--ea-muted)] lg:hidden";
   // The first outcome row drops its rule on lg, where the fixture row's own rule sits just above it.
   const rule = (i: number) => `border-t border-line/60 ${i === 0 ? "lg:border-t-0" : ""}`;
-  const cell = "flex items-center justify-end py-1.5 font-data text-[13px]";
+  const cell = "flex items-center justify-end py-1.5 font-data text-[13px] tabular-nums";
   return (
-    <div className={`mb-2.5 grid grid-cols-[minmax(0,1fr)_52px_56px_96px] ${FEED_NUM_COLS} lg:mb-0`}>
+    <div className={`mb-2.5 grid grid-cols-[minmax(0,1fr)_42px_46px_84px_92px] sm:grid-cols-[minmax(0,1fr)_56px_60px_96px_108px] ${FEED_NUM_COLS} lg:mb-0`}>
       <span className={`${th} col-start-2`} title={TOOLTIP.model}>EdgeIQ</span>
       <span className={`${th} col-start-3`} title={TOOLTIP.marketNow}>Market</span>
-      <span className={`${th} col-start-4`} title={TOOLTIP.bestOdds}>Best odds</span>
+      <span className={`${th} col-start-4`} title={BOOKMAKER_TIP}>Bookmaker</span>
+      <span className={`${th} col-start-5`} title={EXCHANGE_TIP}>Exchange</span>
       {SIDES.map((sel, i) => {
         const o = signal.outcomes[sel];
         const name = outcomeName(signal, o);
         const isPick = signal.model.selection === sel;
         return (
           <Fragment key={sel}>
-            <span className={`${ROW[i]} ${rule(i)} col-start-1 flex min-w-0 items-center gap-1.5 py-1.5 pr-2 font-body text-[13px] font-medium`}>
+            <span className={`${ROW[i]} ${rule(i)} col-start-1 flex min-w-0 items-center gap-1 py-1.5 pr-1 font-body text-[13px] font-medium`}>
               <span className="truncate sm:hidden">{shortCode(name)}</span>
               <span className="hidden truncate sm:inline" title={name}>{name}</span>
-              {isPick && <span className="shrink-0 rounded bg-[var(--ea-pick)]/15 text-[var(--ea-pick)] px-1.5 py-px font-body text-[10px] font-semibold">Pick</span>}
+              {isPick && <span className="shrink-0 rounded bg-[var(--ea-pick)]/15 text-[var(--ea-pick)] px-1 py-px font-body text-[10px] font-semibold">Pick</span>}
             </span>
             <span className={`${cell} ${ROW[i]} ${rule(i)} col-start-2 font-medium text-[var(--ea-model)]`} title={TOOLTIP.model}>
               <span className="sr-only">EdgeIQ {name}: </span>{pct(o.model_prob)}
@@ -266,9 +288,13 @@ function FeedOutcomes({ signal, oddsFmt }: { signal: EvSignal; oddsFmt: OddsForm
             <span className={`${cell} ${ROW[i]} ${rule(i)} col-start-3 text-[var(--ea-market)]`} title={marketTip(o)}>
               <span className="sr-only">Market {name}: </span>{pct(o.market_prob)}
             </span>
-            <span className={`${cell} ${ROW[i]} ${rule(i)} col-start-4`}>
-              <span className="sr-only">Best odds {name}: </span>
-              <OddsCell signal={signal} outcome={o} oddsFmt={oddsFmt} highlight={signal.hasValue !== false && sel === signal.bestValue.selection} refined />
+            <span className={`${cell} ${ROW[i]} ${rule(i)} col-start-4 pl-2`}>
+              <span className="sr-only">Bookmaker {name}: </span>
+              <PriceCell signal={signal} outcome={o} kind="book" oddsFmt={oddsFmt} highlight={signal.hasValue !== false && sel === signal.bestValue.selection} refined />
+            </span>
+            <span className={`${cell} ${ROW[i]} ${rule(i)} col-start-5 pl-3 sm:pl-4`}>
+              <span className="sr-only">Exchange {name}: </span>
+              <PriceCell signal={signal} outcome={o} kind="exchange" oddsFmt={oddsFmt} highlight={false} refined />
             </span>
           </Fragment>
         );
@@ -282,9 +308,10 @@ export function FeedHeader() {
   return (
     <div aria-hidden="true" className={`hidden items-end gap-x-6 pb-2 lg:grid ${FEED_COLS}`}>
       <div className={`col-start-3 grid ${FEED_NUM_COLS} whitespace-nowrap text-right font-body text-[11px] font-medium text-muted`}>
-        <span className="col-start-2" title={TOOLTIP.model}>EdgeIQ model</span>
-        <span className="col-start-3" title={TOOLTIP.marketNow}>Market now</span>
-        <span className="col-start-4" title={TOOLTIP.bestOdds}>Best odds</span>
+        <span className="col-start-2" title={TOOLTIP.model}>EdgeIQ</span>
+        <span className="col-start-3" title={TOOLTIP.marketNow}>Market</span>
+        <span className="col-start-4" title={BOOKMAKER_TIP}>Bookmaker</span>
+        <span className="col-start-5" title={EXCHANGE_TIP}>Exchange</span>
       </div>
     </div>
   );

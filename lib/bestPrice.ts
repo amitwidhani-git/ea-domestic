@@ -7,7 +7,7 @@
  * (Nav decision, 22 Nov 2026). The top row is "the best odds" everywhere.
  */
 import type { CtaAffiliate } from "./affiliates";
-import { bookmakerName } from "./bookmakers";
+import { bookmakerName, isExchange } from "./bookmakers";
 
 export type Outcome = "home" | "draw" | "away";
 
@@ -50,6 +50,14 @@ export function bestPrice(rows: PriceRow[], outcome: Outcome): BestPrice {
     .sort((a, b) => Number(b.partner) - Number(a.partner) || b.price - a.price);
   const at = rows.reduce<string | null>((acc, r) => (r.fetchedAt && (!acc || r.fetchedAt > acc) ? r.fetchedAt : acc), null);
   return { best: list[0] ?? null, list, at };
+}
+
+/** Best price split by kind: bookmakers and exchanges ranked separately (each partners first, then price). */
+export function splitBestPrice(rows: PriceRow[], outcome: Outcome): { bookmaker: BestPrice; exchange: BestPrice } {
+  return {
+    bookmaker: bestPrice(rows.filter((r) => !isExchange(r.bookmaker)), outcome),
+    exchange: bestPrice(rows.filter((r) => isExchange(r.bookmaker)), outcome),
+  };
 }
 
 /** Market probability per outcome from the best price on each (the convention the EV maths uses). */

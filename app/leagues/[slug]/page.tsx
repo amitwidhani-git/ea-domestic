@@ -147,7 +147,7 @@ export default async function LeagueHubPage({ params }: { params: Promise<{ slug
           <h2 id="reports-heading" className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">
             Recent {meta.name} reports
           </h2>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-x-6 sm:grid-cols-2">
             {recentReports.map((item) => (
               <MatchTeaser key={item._id} item={item} label={linkText(item.home, item.away, item.score)} />
             ))}

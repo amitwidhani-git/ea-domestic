@@ -160,9 +160,9 @@ export default function PickCard({
 
       {card.crowd && card.crowd.total > 0 ? (
         <div className="mt-3.5 space-y-1.5 border-t border-line pt-3">
-          <CrowdBar label="Home" pct={(card.crowd.home / card.crowd.total) * 100} color="var(--accent)" />
+          <CrowdBar label="Home" pct={(card.crowd.home / card.crowd.total) * 100} color="var(--info)" />
           <CrowdBar label="Draw" pct={(card.crowd.draw / card.crowd.total) * 100} color="var(--muted)" />
-          <CrowdBar label="Away" pct={(card.crowd.away / card.crowd.total) * 100} color="#60A5FA" />
+          <CrowdBar label="Away" pct={(card.crowd.away / card.crowd.total) * 100} color="var(--warn)" />
           <p className="font-data text-[10px] text-muted">{card.crowd.total.toLocaleString()} pick{card.crowd.total === 1 ? "" : "s"} submitted</p>
         </div>
       ) : (

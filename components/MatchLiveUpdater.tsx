@@ -13,11 +13,13 @@ import { MatchFaq, RelatedFixturesPanel, type RelatedFixtures } from "@/componen
 import { marketFromBest, type Outcome } from "@/lib/bestPrice";
 import { MIN_EV, deVig, shortCode } from "@/lib/marketDisplay";
 import { trackSectionJump, trackSectionView } from "@/lib/gtag";
-import { leagueHubPathFor } from "@/lib/leagues";
+import { LEAGUES, leagueHubPathFor } from "@/lib/leagues";
 import type { LiveMatch } from "@/lib/liveFixtures";
 import type { MatchDetail, MatchEvent, MatchInjury, MatchNews, LineupPlayer, LineupTeam } from "@/lib/matchDetail";
 import { mapMatchEvent, formatMinute, eventIcon, type RawMatchEvent } from "@/lib/matchEvents";
 import MoreMarkets from "@/components/MoreMarkets";
+import ValueSignalCard, { FeedHeader } from "@/components/ValueSignalCard";
+import type { EvSignal } from "@/lib/types";
 import KickoffMarketCard from "@/components/KickoffMarketCard";
 import { useAffiliateMarkets } from "@/components/useAffiliateMarkets";
 import { feedProbs, freshFullTime, moreMarkets, shouldPollFeed, type MatchAffiliateData } from "@/lib/affiliateMatch";
@@ -25,6 +27,9 @@ import type { ClientPreview, ClientReport } from "@/lib/matchReports/data";
 import type { NextMatch } from "@/lib/matchReports/types";
 import MatchReport from "@/components/match/MatchReport";
 import MatchPreview from "@/components/match/MatchPreview";
+import { GoalsChart } from "@/components/match/PreviewCharts";
+import InlinePickPrice from "@/components/match/InlinePickPrice";
+import { planSections } from "@/lib/matchReports/sectionTopics";
 
 const FEED_MARKET_TIP = "The bookmaker's own probability with its margin removed";
 
@@ -64,6 +69,37 @@ function ShowMore({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Report pilot: a muted toggle that reveals its content (closing odds by bookmaker). */
+function Reveal({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        className="inline-flex items-center gap-1.5 font-body text-[13px] font-medium text-accent-ink underline-offset-4 hover:underline">
+        {open ? `Hide ${label.toLowerCase()}` : label}
+        <span aria-hidden="true" className={`inline-block transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
+      </button>
+      {open && <div className="mt-4">{children}</div>}
+    </div>
+  );
+}
+
+/** Report pilot: the first n items, then a "Show all" button (same pattern as the homepage feed). */
+function ShowFirst({ n, label, className, children }: { n: number; label: string; className: string; children: React.ReactNode[] }) {
+  const [all, setAll] = useState(false);
+  return (
+    <>
+      <div className={className}>{all ? children : children.slice(0, n)}</div>
+      {!all && children.length > n && (
+        <button type="button" onClick={() => setAll(true)}
+          className="mt-6 inline-flex min-h-9 items-center font-body text-[13px] font-medium text-accent-ink underline-offset-4 hover:underline">
+          {label}
+        </button>
+      )}
+    </>
+  );
+}
+
 /** Collapsed by default on mobile, always open from md up (used for the market chart). */
 function MobileCollapse({ label, children }: { label: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -96,8 +132,9 @@ function LiveTicker({ currentMatchId }: { currentMatchId: string }) {
 }
 
 const PICK_LABEL = { home: "Home win", draw: "Draw", away: "Away win" } as const;
-const HOME_COLOR = "var(--accent)";
-const AWAY_COLOR = "#60A5FA";
+type TeamColors = { home: string; away: string };
+/** The market chart's colours (home blue, away orange), used by every chart on the page. */
+const TEAM_COLORS: TeamColors = { home: "var(--info)", away: "var(--warn)" };
 
 const SEVERITY_BADGE: Record<string, { label: string; className: string }> = {
   suspension: { label: "SUSP", className: "border-loss text-loss" },
@@ -133,6 +170,18 @@ function fmtKickoff(iso: string | null): string {
   const g = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   return `${g("weekday")} ${g("day")} ${g("month")} · ${g("hour")}:${g("minute")} UK`;
 }
+/** Kick-off clock for the header's centre slot before the match, e.g. "15:00" (UK time). */
+function koClock(iso: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+}
+/** "Today", "Tomorrow" or "Sat 2 Jan", by UK date. */
+function koDay(iso: string): string {
+  const ukDate = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(d);
+  const ko = ukDate(new Date(iso)), today = ukDate(new Date()), tomorrow = ukDate(new Date(Date.now() + 86400000));
+  if (ko === today) return "Today";
+  if (ko === tomorrow) return "Tomorrow";
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" }).format(new Date(iso));
+}
 function countdown(iso: string | null): string {
   if (!iso) return "";
   const diff = new Date(iso).getTime() - Date.now();
@@ -149,7 +198,7 @@ function num(v: number | string | null | undefined): number {
   return 0;
 }
 export default function MatchLiveUpdater({
-  matchId, initialData, related: relatedFixtures, affiliate, report, preview, reportUrl, next,
+  matchId, initialData, related: relatedFixtures, affiliate, report, preview, reportUrl, next, relatedSignals,
 }: {
   matchId: string;
   initialData: MatchDetail;
@@ -162,6 +211,8 @@ export default function MatchLiveUpdater({
   preview: ClientPreview | null;
   reportUrl: string;
   next?: { home?: NextMatch; away?: NextMatch };
+  /** Report pilot: homepage fixture cards for the teams' next matches and more of this league. */
+  relatedSignals?: { next: EvSignal[]; more: EvSignal[] };
 }) {
   const [data, setData] = useState<MatchDetail>(initialData);
   const status = data.fixture.status ?? "";
@@ -169,6 +220,8 @@ export default function MatchLiveUpdater({
   const marketPhase: MarketPhase = OFF_STATUSES.has(data.fixture.afStatus ?? "") ? "OFF" : phase;
   const apiFixtureId = data.fixture.apiFootballFixtureId;
   const oddsRows = useOddsSnapshots(matchId);
+  // Match report layout (lib/matchReports/reportPlan): whenever a published report exists.
+  const reportPilot = !!report;
   const [selected, setSelected] = useState<Outcome>(initialData.prediction?.pick ?? "home");
   const headerRef = useRef<HTMLDivElement>(null);
   const [headerInView, setHeaderInView] = useState(true);
@@ -313,6 +366,9 @@ export default function MatchLiveUpdater({
   const latest = phase !== "PRE" && feedEvents.length > 0 ? feedEvents[feedEvents.length - 1] : null;
   const redHome = phase === "PRE" ? 0 : redCardCount(data.stats, data.events, "home");
   const redAway = phase === "PRE" ? 0 : redCardCount(data.stats, data.events, "away");
+  // Before kick-off: the kick-off time takes the score slot, so the line below drops its date and time.
+  const showKickoff = phase === "PRE" && !hasScore && marketPhase !== "OFF" && !!fixture.kickoffUtc;
+  const leagueLabel = (fixture.league && LEAGUES[fixture.league as keyof typeof LEAGUES]?.name) || fixture.league;
   const scoreText = hasScore && score ? `${score.home} – ${score.away}` : phase === "PRE" ? "v" : "–";
 
   // ── sections, placed as in the spec v3 4.2 diagram ──
@@ -324,18 +380,19 @@ export default function MatchLiveUpdater({
     // Events: always while live (the feed fills in); at full time only when event data exists.
     : ([phase === "LIVE" || feedEvents.length > 0 ? "events" : null, data.lineups ? "lineups" : null] as (SectionKey | null)[])).filter((k): k is SectionKey => k !== null);
   // Below, left two thirds: stats, preview (pre-match: preview first), FAQ. Right third: related fixtures.
-  const belowKeys = (phase === "PRE" ? (["preview", "stats", "faq"] as SectionKey[]) : (["stats", "preview", "faq"] as SectionKey[]))
+  // Report pilot: the pre-match material ("Before the match") goes to the very end, after the FAQ.
+  const belowKeys = (phase === "PRE" ? (["preview", "stats", "faq"] as SectionKey[]) : reportPilot ? (["stats", "faq", "preview"] as SectionKey[]) : (["stats", "preview", "faq"] as SectionKey[]))
     .filter((k) => k !== "stats" || !!data.stats);
   const order: SectionKey[] = ["odds", ...leftKeys, ...belowKeys];
   const orderKey = order.join(",");
   // Once the full report is live it already covers the result, so this section reverts to "Preview".
-  const sectionLabel = (k: SectionKey) => (k === "preview" && phase === "POST" && !report ? "Result and preview" : SECTION_LABEL[k]);
+  const sectionLabel = (k: SectionKey) => (k === "preview" && reportPilot ? "Before the match" : k === "preview" && phase === "POST" && !report ? "Result and preview" : SECTION_LABEL[k]);
   const node: Record<Exclude<SectionKey, "odds">, React.ReactNode> = {
-    events: <MatchFeed events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} />,
+    events: <MatchFeed events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} colors={TEAM_COLORS} />,
     lineups: data.lineups ? <LineupsModule lineups={data.lineups} events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} /> : null,
-    h2h: <H2HTab data={data} />,
-    stats: <StatsTab data={data} phase={phase} />,
-    preview: <PreviewBlock data={data} phase={phase} hasReport={!!report} />,
+    h2h: <H2HTab data={data} colors={TEAM_COLORS} />,
+    stats: <StatsTab data={data} phase={phase} colors={TEAM_COLORS} />,
+    preview: <PreviewBlock data={data} phase={phase} hasReport={!!report} absences={!reportPilot} />,
     faq: <MatchFaq home={homeTeam.name} away={awayTeam.name} league={fixture.league ?? ""} kickoffUtc={fixture.kickoffUtc} venue={fixture.venue}
       edgeiq={edgeiq} frozenAt={data.prediction?.frozen_at ?? null} rows={phase === "PRE" ? oddsRows : null} />,
   };
@@ -389,6 +446,15 @@ export default function MatchLiveUpdater({
     return () => obs.disconnect();
   }, [orderKey, matchId]);
 
+  // Agent preview layout (only before a report exists): which section is about the result, which about goals.
+  const showPreview = !report && !!preview?.report;
+  const plan = useMemo(() => planSections(preview?.report?.sections.map((s) => s.heading) ?? []), [preview]);
+  const previewPick = preview?.data.pick;
+  const pickPrice = showPreview && previewPick && phase === "PRE" ? (
+    <InlinePickPrice rows={oddsRows} pick={previewPick} matchId={matchId} league={fixture.league ?? ""}
+      label={previewPick === "draw" ? "The draw" : `${names[previewPick]} to win`} />
+  ) : null;
+
   const MAIN_ORDER = ["order-4", "order-5", "order-6", "order-7", "order-8", "order-9"];
   const section = (k: Exclude<SectionKey, "odds">, extra = "") => (
     <section key={k} id={k} aria-labelledby={`${k}-heading`} className={`space-y-3 ${extra}`} style={{ scrollMarginTop: STICKY_TOP + 56 }}>
@@ -433,8 +499,18 @@ export default function MatchLiveUpdater({
               </span>
             </div>
             <div className="text-center">
-              <div className="font-data text-4xl font-semibold leading-none tracking-[-0.02em] text-ink sm:text-5xl">{scoreText}</div>
-              <div className="mt-1.5">{phase === "PRE" && !hasScore && marketPhase !== "OFF" ? <span className="font-data text-sm text-muted">{countdown(fixture.kickoffUtc)}</span> : statusChip}</div>
+              {showKickoff ? (
+                <>
+                  {/* Before kick-off the score slot shows the kick-off time, the same size as the team names. */}
+                  <div className="font-data text-[15px] font-semibold leading-tight tracking-[-0.015em] text-ink sm:text-[22px]">{koClock(fixture.kickoffUtc!)}</div>
+                  <div className="mt-1 font-data text-xs text-muted sm:text-sm" suppressHydrationWarning>{koDay(fixture.kickoffUtc!)}</div>
+                </>
+              ) : (
+                <>
+                  <div className="font-data text-4xl font-semibold leading-none tracking-[-0.02em] text-ink sm:text-5xl">{scoreText}</div>
+                  <div className="mt-1.5">{phase === "PRE" && !hasScore && marketPhase !== "OFF" ? <span className="font-data text-sm text-muted">{countdown(fixture.kickoffUtc)}</span> : statusChip}</div>
+                </>
+              )}
             </div>
             <div className="flex min-w-0 flex-col items-end gap-1.5 text-right sm:flex-row-reverse sm:items-center sm:gap-3">
               <ClubCrest apiFootballId={awayTeam.apiFootballId} clubName={awayTeam.name} size={48} />
@@ -445,12 +521,12 @@ export default function MatchLiveUpdater({
             </div>
           </div>
           <p className="mt-3 text-center font-body text-xs text-muted">
-            {leagueHubPathFor(fixture.league) ? <Link href={leagueHubPathFor(fixture.league)!} className="hover:text-ink hover:underline underline-offset-2">{fixture.league}</Link> : fixture.league} · {fmtKickoff(fixture.kickoffUtc)}{fixture.venue ? ` · ${fixture.venue}` : ""}{fixture.referee ? ` · Ref: ${fixture.referee}` : ""}
+            {leagueHubPathFor(fixture.league) ? <Link href={leagueHubPathFor(fixture.league)!} className="hover:text-ink hover:underline underline-offset-2">{leagueLabel}</Link> : leagueLabel}{showKickoff ? "" : ` · ${fmtKickoff(fixture.kickoffUtc)}`}{fixture.venue ? ` · ${fixture.venue}` : ""}{fixture.referee ? ` · Ref: ${fixture.referee}` : ""}
           </p>
         </div>
         {(latest || phase === "LIVE" || (phase !== "PRE" && data.stats)) && (
           <div className="mt-3 flex min-h-5 flex-wrap items-center justify-between gap-x-6 gap-y-2">
-            {latest ? (
+            {latest && !reportPilot ? (
               <span className="flex min-w-0 items-center gap-2 font-data text-xs">
                 <span className="font-body font-medium text-muted">Latest</span>
                 <span>{eventIcon(latest)}</span>
@@ -466,21 +542,36 @@ export default function MatchLiveUpdater({
         )}
       </div>
 
-      {report ? <MatchReport data={report} url={reportUrl} next={next} part="top" /> : preview ? <MatchPreview data={preview} part="top" /> : null}
+      {report ? <MatchReport data={report} url={reportUrl} next={next} part="top" pilot={reportPilot} /> : preview ? <MatchPreview data={preview} part="top" plan={plan} /> : null}
+      {/* Report pilot: the interactive market chart straight after the summary (something to explore before
+          the reading), then the article; the closing odds come after it, since at full time they are archive. */}
+      {reportPilot && hasChart && liveFeed && (
+        <MarketChart points={liveFeed.oddsHistory} events={feedEvents} names={names} edgeiq={edgeiq}
+          focus={selected} onFocus={setSelected} updatedAt={liveFeed.updatedAt} final={phase === "POST"} />
+      )}
+      {report && reportPilot && <MatchReport data={report} url={reportUrl} next={next} part="rest" pilot nextSignals={relatedSignals?.next} />}
 
       {/* ── HOOK + ODDS: the market chart (live, and at full time from the stored in-play history) with
           Match odds beside it on desktop, so the odds sit at the top; then Best odds, three outcomes side by side ── */}
       <section id="odds" aria-label="Odds" className="space-y-10" style={{ scrollMarginTop: STICKY_TOP + 56 }}>
-        <div className={hasChart ? "grid gap-x-10 gap-y-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start" : ""}>
-          {hasChart && liveFeed && (
+        <div className={hasChart && !reportPilot ? "grid gap-x-10 gap-y-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start" : ""}>
+          {hasChart && liveFeed && !reportPilot && (
             <MarketChart points={liveFeed.oddsHistory} events={feedEvents} names={names} edgeiq={edgeiq}
               focus={selected} onFocus={setSelected} updatedAt={liveFeed.updatedAt} final={phase === "POST"} />
           )}
           <MatchOddsTable phase={marketPhase} names={names} edgeiq={edgeiq} kickoff={kickoffMarket} now={market} result={result}
-            valueSignal={valueSignal} rows={oddsRows} selected={selected} onSelect={setSelected} compact={hasChart} matchId={matchId} league={fixture.league ?? ""}
+            valueSignal={valueSignal} rows={oddsRows} selected={selected} onSelect={setSelected} compact={hasChart && !reportPilot} matchId={matchId} league={fixture.league ?? ""}
             pick={data.prediction?.pick ?? null} feed={feedFt} marketTip={feedMarket ? FEED_MARKET_TIP : undefined} />
         </div>
-        <BestOddsPanel names={names} phase={marketPhase} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} feed={feedFt} />
+        {reportPilot ? (
+          <Reveal label="Closing odds by bookmaker">
+            <BestOddsPanel names={names} phase={marketPhase} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} feed={feedFt} />
+          </Reveal>
+        ) : (
+          <BestOddsPanel names={names} phase={marketPhase} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} feed={feedFt} />
+        )}
+        {/* Previews with no goals section: the goal expectations chart sits here, above More markets' Over/Under lines. */}
+        {showPreview && plan.goals == null && preview!.data.goals && <GoalsChart data={preview!.data} />}
         {affiliate && feedPreMatch && (
           <MoreMarkets markets={moreMarkets(feedMarkets, nowTick)} affiliate={affiliate.affiliate} matchId={matchId} league={fixture.league ?? ""}
             model={{ probs: edgeiq, lambdas: affiliate.lambdas }} />
@@ -490,7 +581,7 @@ export default function MatchLiveUpdater({
         )}
       </section>
 
-      {report ? <MatchReport data={report} url={reportUrl} next={next} part="rest" /> : preview ? <MatchPreview data={preview} part="rest" /> : null}
+      {report ? (reportPilot ? null : <MatchReport data={report} url={reportUrl} next={next} part="rest" />) : preview ? <MatchPreview data={preview} part="rest" plan={plan} pickPrice={pickPrice} /> : null}
 
       {/* ── EVENTS | STATS | RELATED FIXTURES in one row (stats between events and related), the rest below ── */}
       {(() => {
@@ -499,25 +590,41 @@ export default function MatchLiveUpdater({
         const restKeys = all.filter((k) => !rowKeys.includes(k));
         const related = (
           <aside className={rowKeys.length === 2 ? "md:col-span-2 xl:col-span-1" : ""}>
-            <RelatedFixturesPanel related={relatedFixtures} home={homeTeam.name} away={awayTeam.name} leagueName={fixture.league ?? ""} />
+            <RelatedFixturesPanel related={relatedFixtures} home={homeTeam.name} away={awayTeam.name} leagueName={leagueLabel ?? ""} />
           </aside>
         );
+        // Report pilot: Related fixtures at full width above the FAQ, laid out like the homepage fixture list.
+        const relatedFull = reportPilot && relatedSignals && relatedSignals.more.length > 0 ? (
+          <section key="related" aria-labelledby="related-heading" className="space-y-3">
+            <h2 id="related-heading" className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Related fixtures</h2>
+            <p className="font-body text-xs font-medium text-muted">More {leagueLabel}</p>
+            <FeedHeader />
+            <ShowFirst n={3} label={`Show all ${relatedSignals.more.length}`}
+              className="grid gap-x-8 gap-y-8 sm:grid-cols-2 sm:gap-y-10 lg:grid-cols-1 lg:gap-y-0">
+              {relatedSignals.more.map((s) => <ValueSignalCard key={s.match_id} signal={s} oddsFmt="dec" featured flat />)}
+            </ShowFirst>
+          </section>
+        ) : null;
         if (rowKeys.length === 0) {
-          // Pre-match without stats: sections (2/3) beside related fixtures (1/3).
+          // Pre-match without stats: sections (2/3) beside related fixtures (1/3), then the FAQ at full width.
+          const sideKeys = restKeys.filter((k) => k !== "faq");
           return (
-            <div className="grid gap-x-10 gap-y-10 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-start">
-              <div className="min-w-0 space-y-10">{restKeys.map((k) => section(k))}</div>
-              {related}
-            </div>
+            <>
+              <div className="grid gap-x-10 gap-y-10 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-start">
+                <div className="min-w-0 space-y-10">{sideKeys.map((k) => section(k))}</div>
+                {related}
+              </div>
+              {restKeys.includes("faq") && section("faq")}
+            </>
           );
         }
         return (
           <>
-            <div className={`grid gap-x-10 gap-y-10 md:items-start ${rowKeys.length === 2 ? "md:grid-cols-2 xl:grid-cols-3" : "md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"}`}>
+            <div className={`grid gap-x-10 gap-y-10 md:items-start ${relatedFull ? "md:grid-cols-2" : rowKeys.length === 2 ? "md:grid-cols-2 xl:grid-cols-3" : "md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"}`}>
               {rowKeys.map((k) => section(k, "min-w-0"))}
-              {related}
+              {!relatedFull && related}
             </div>
-            {restKeys.map((k) => section(k))}
+            {restKeys.map((k) => (k === "faq" && relatedFull ? [relatedFull, section(k)] : section(k)))}
           </>
         );
       })()}
@@ -541,7 +648,7 @@ export default function MatchLiveUpdater({
  * the existing preview data: form guide and squad absences, with the EdgeIQ
  * freeze stamp. At full time a short recap with the Track Record link sits above it.
  */
-function PreviewBlock({ data, phase, hasReport }: { data: MatchDetail; phase: "PRE" | "LIVE" | "POST"; hasReport: boolean }) {
+function PreviewBlock({ data, phase, hasReport, absences = true }: { data: MatchDetail; phase: "PRE" | "LIVE" | "POST"; hasReport: boolean; /** Report pilot: squad absences are stale once the match is over. */ absences?: boolean }) {
   const { fixture, homeTeam, awayTeam, prediction, homeForm, awayForm } = data;
   return (
     <div className="space-y-6">
@@ -565,13 +672,13 @@ function PreviewBlock({ data, phase, hasReport }: { data: MatchDetail; phase: "P
           <FormRow team={awayTeam.name} form={awayForm} />
         </div>
       </div>
-      <InjurySection data={data} />
+      {absences && <InjurySection data={data} />}
     </div>
   );
 }
 
 
-function StatBar({ home, away, label }: { home: number | string; away: number | string; label: string }) {
+function StatBar({ home, away, label, colors }: { home: number | string; away: number | string; label: string; colors: TeamColors }) {
   const h = num(home), a = num(away);
   const total = h + a || 1;
   return (
@@ -582,14 +689,14 @@ function StatBar({ home, away, label }: { home: number | string; away: number | 
         <span>{away ?? 0}</span>
       </div>
       <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-line/30">
-        <div className="h-full" style={{ width: `${(h / total) * 100}%`, background: HOME_COLOR }} />
-        <div className="h-full" style={{ width: `${(a / total) * 100}%`, background: AWAY_COLOR }} />
+        <div className="h-full" style={{ width: `${(h / total) * 100}%`, background: colors.home }} />
+        <div className="h-full" style={{ width: `${(a / total) * 100}%`, background: colors.away }} />
       </div>
     </div>
   );
 }
 
-function StatsTab({ data, phase }: { data: MatchDetail; phase: "PRE" | "LIVE" | "POST" }) {
+function StatsTab({ data, phase, colors }: { data: MatchDetail; phase: "PRE" | "LIVE" | "POST"; colors: TeamColors }) {
   const { stats, homeTeam, awayTeam } = data;
   const comparableStats = stats?.home && stats?.away ? stats : null;
   return (
@@ -608,11 +715,11 @@ function StatsTab({ data, phase }: { data: MatchDetail; phase: "PRE" | "LIVE" | 
       ) : (
         <div className="space-y-3">
           <div className="flex items-center justify-between font-body text-[13px] font-semibold">
-            <span className="text-accent">{homeTeam.name}</span>
-            <span className="text-sky-400">{awayTeam.name}</span>
+            <span style={{ color: colors.home }}>{homeTeam.name}</span>
+            <span style={{ color: colors.away }}>{awayTeam.name}</span>
           </div>
           {STAT_LABELS.filter(({ key }) => comparableStats.home[key] != null || comparableStats.away[key] != null).map(({ key, label }) => (
-            <StatBar key={key} home={comparableStats.home[key] ?? 0} away={comparableStats.away[key] ?? 0} label={label} />
+            <StatBar key={key} home={comparableStats.home[key] ?? 0} away={comparableStats.away[key] ?? 0} label={label} colors={colors} />
           ))}
         </div>
       )}
@@ -621,7 +728,7 @@ function StatsTab({ data, phase }: { data: MatchDetail; phase: "PRE" | "LIVE" | 
   );
 }
 
-function H2HTab({ data }: { data: MatchDetail }) {
+function H2HTab({ data, colors }: { data: MatchDetail; colors: TeamColors }) {
   const { headToHead, homeTeam, awayTeam } = data;
   if (!headToHead || (headToHead.meetings.length === 0 && headToHead.homeWins + headToHead.draws + headToHead.awayWins === 0)) {
     return <p className="font-data text-sm text-muted">No previous meetings found.</p>;
@@ -632,14 +739,14 @@ function H2HTab({ data }: { data: MatchDetail }) {
     <div className="space-y-4">
       <div>
         <div className="flex items-center justify-between font-data text-xs">
-          <span className="text-accent">{homeTeam.name} {homeWins}</span>
+          <span style={{ color: colors.home }}>{homeTeam.name} {homeWins}</span>
           <span className="text-muted">Draws {draws}</span>
-          <span className="text-sky-400">{awayTeam.name} {awayWins}</span>
+          <span style={{ color: colors.away }}>{awayTeam.name} {awayWins}</span>
         </div>
         <div className="mt-1 flex h-2 overflow-hidden rounded-full bg-line/30">
-          <div className="h-full" style={{ width: `${(homeWins / total) * 100}%`, background: HOME_COLOR }} />
+          <div className="h-full" style={{ width: `${(homeWins / total) * 100}%`, background: colors.home }} />
           <div className="h-full" style={{ width: `${(draws / total) * 100}%`, background: "#8a8a8a" }} />
-          <div className="h-full" style={{ width: `${(awayWins / total) * 100}%`, background: AWAY_COLOR }} />
+          <div className="h-full" style={{ width: `${(awayWins / total) * 100}%`, background: colors.away }} />
         </div>
       </div>
 

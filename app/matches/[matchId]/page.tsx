@@ -5,11 +5,13 @@ import { LEAGUES } from "@/lib/leagues";
 import { seoTeamName, pct } from "@/lib/seo";
 import { decodeParam } from "@/lib/decodeParam";
 import MatchLiveUpdater from "@/components/MatchLiveUpdater";
-import { getFixtures } from "@/lib/data";
+import { getFixtures, getOddsFeed } from "@/lib/data";
+import { withAffiliateOdds } from "@/lib/affiliateOdds";
+import type { EvSignal } from "@/lib/types";
 import type { RelatedFixtures } from "@/components/MatchExtras";
 import BackLink from "@/components/BackLink";
 import TopPromoCarousel from "@/components/TopPromoCarousel";
-import VirginBetPromo from "@/components/VirginBetPromo";
+import FooterPromoCarousel from "@/components/FooterPromoCarousel";
 import { affiliateLiveOddsEnabled } from "@/lib/flags";
 import { getKickoffPrices, getMatchMarkets, getPredictionLambdas } from "@/lib/affiliateOdds";
 import type { MatchAffiliateData } from "@/lib/affiliateMatch";
@@ -98,6 +100,18 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
   const next = report ? await buildNextMatches(homeNext, awayNext, detail.homeTeam.id, detail.awayTeam.id) : undefined;
   const reportUrl = `https://www.edgeanalysts.com/matches/${detail.fixture.matchId}`;
 
+  // Match reports: the teams' next matches and more of this league as homepage fixture cards
+  // (same data as the homepage/Insights feed, with live affiliate prices where linked).
+  let relatedSignals: { next: EvSignal[]; more: EvSignal[] } | undefined;
+  if (report) {
+    const byId = new Map((await getOddsFeed()).map((s) => [s.match_id, s]));
+    const nextIds = [homeNext?.match_id, awayNext?.match_id].filter((id): id is string => !!id);
+    const moreIds = upcoming.filter((f) => f.league === detail.fixture.league && !nextIds.includes(f.match_id)).map((f) => f.match_id);
+    const pick = (ids: string[]) => ids.map((id) => byId.get(id)).filter((s): s is EvSignal => !!s);
+    const [nextS, moreS] = await Promise.all([withAffiliateOdds(pick(nextIds)), withAffiliateOdds(pick(moreIds).slice(0, 6))]);
+    relatedSignals = { next: nextS, more: moreS };
+  }
+
   const { home, away, comp } = matchSeo(detail);
   const eventSchema = {
     "@context": "https://schema.org",
@@ -122,9 +136,9 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventSchema).replace(/</g, "\\u003c") }} />
       <MatchLiveUpdater
         matchId={matchId} initialData={detail} isLive={isLive} related={related} affiliate={affiliate}
-        report={report} preview={preview} reportUrl={reportUrl} next={next}
+        report={report} preview={preview} reportUrl={reportUrl} next={next} relatedSignals={relatedSignals}
       />
-      <VirginBetPromo />
+      <FooterPromoCarousel />
     </div>
   );
 }

@@ -39,7 +39,13 @@ export interface EvOutcome {
   cta: CtaAffiliate | null;
   /** Live affiliate-feed price for this outcome (FEATURE_AFFILIATE_LIVE_ODDS). Absent when the flag is off or no fresh price. */
   feed?: EvOutcomeFeed;
+  /** Display prices split by kind (Bookmaker and Exchange columns); each partners first, then price.
+   *  best_price above is unchanged and still drives EV / value signals. */
+  book?: PriceQuote | null;
+  exchange?: PriceQuote | null;
 }
+/** One displayed price: the bookmaker and, when it is a real partner deal, its tracked CTA. */
+export interface PriceQuote { price: number; bookmaker: string; cta: CtaAffiliate | null }
 /** One outcome's affiliate-feed price, attached on the server; JSON-safe. */
 export interface EvOutcomeFeed {
   affiliate: "virginbet" | "livescorebet";

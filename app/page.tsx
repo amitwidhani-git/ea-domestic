@@ -3,7 +3,7 @@ import Link from "next/link";
 import EdgesExplorer from "@/components/EdgesExplorer";
 import LiveMatchesBar from "@/components/LiveMatchesBar";
 import TopPromoCarousel from "@/components/TopPromoCarousel";
-import VirginBetPromo from "@/components/VirginBetPromo";
+import FooterPromoCarousel from "@/components/FooterPromoCarousel";
 import RecentResultsTicker from "@/components/RecentResultsTicker";
 import GameTeaser from "@/components/game/GameTeaser";
 import MatchTeaser, { linkText } from "@/components/match/MatchTeaser";
@@ -187,7 +187,7 @@ export default async function HomePage() {
         {latestReports.length > 0 && (
           <section>
             <h2 className="mb-3 font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Latest Reports</h2>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-x-6 sm:grid-cols-2">
               {latestReports.map((item) => (
                 <MatchTeaser key={item._id} item={item} label={linkText(item.home, item.away, item.score)} />
               ))}
@@ -210,7 +210,7 @@ export default async function HomePage() {
 
         <GameTeaser />
 
-        <VirginBetPromo />
+        <FooterPromoCarousel />
       </div>
     </div>
   );

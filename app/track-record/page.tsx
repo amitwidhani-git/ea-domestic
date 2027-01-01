@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import TopPromoCarousel from "@/components/TopPromoCarousel";
 import VirginBetPromo from "@/components/VirginBetPromo";
+import FooterPromoCarousel from "@/components/FooterPromoCarousel";
 import SpreadexPromo from "@/components/SpreadexPromo";
 import GrosvenorPromo from "@/components/GrosvenorPromo";
 import Bet10Promo from "@/components/Bet10Promo";
@@ -110,7 +111,7 @@ export default async function TrackRecordPage({ searchParams }: { searchParams: 
         </div>
       </section>
 
-      <VirginBetPromo />
+      <FooterPromoCarousel />
     </div>
   );
 }

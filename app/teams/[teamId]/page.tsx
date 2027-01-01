@@ -377,7 +377,7 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
       {recentReports.length > 0 && (
         <section>
           <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Recent Reports</h2>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid gap-x-6 sm:grid-cols-2">
             {recentReports.map((item) => (
               <MatchTeaser key={item._id} item={item} label={linkText(item.home, item.away, item.score)} />
             ))}

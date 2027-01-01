@@ -24,6 +24,8 @@ export function trackAffiliateClick(params: {
   odds?: number | null;
   /** 1-based row position in a Best Odds list (spec v3 section 8). */
   position?: number | null;
+  /** Where on the page the link sits, e.g. "preview_inline_result", so placements can be compared. */
+  placement?: string | null;
 }) {
   if (typeof window === "undefined" || typeof window.gtag !== "function") return;
   window.gtag("event", "affiliate_click", {
@@ -33,5 +35,6 @@ export function trackAffiliateClick(params: {
     ...(params.league != null ? { league: params.league } : {}),
     ...(params.odds != null ? { odds: params.odds } : {}),
     ...(params.position != null ? { position: params.position } : {}),
+    ...(params.placement != null ? { placement: params.placement } : {}),
   });
 }
