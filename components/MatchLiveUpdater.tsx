@@ -15,7 +15,8 @@ import { MIN_EV, deVig, shortCode } from "@/lib/marketDisplay";
 import { trackSectionJump, trackSectionView } from "@/lib/gtag";
 import { LEAGUES, leagueHubPathFor } from "@/lib/leagues";
 import type { LiveMatch } from "@/lib/liveFixtures";
-import type { MatchDetail, MatchEvent, MatchInjury, MatchNews, LineupPlayer, LineupTeam } from "@/lib/matchDetail";
+import type { MatchDetail, MatchEvent, MatchNews, LineupPlayer, LineupTeam } from "@/lib/matchDetail";
+import type { Absence, InjurySeverity } from "@/lib/injuries";
 import { mapMatchEvent, formatMinute, eventIcon, type RawMatchEvent } from "@/lib/matchEvents";
 import MoreMarkets from "@/components/MoreMarkets";
 import ValueSignalCard, { FeedHeader } from "@/components/ValueSignalCard";
@@ -138,13 +139,10 @@ type TeamColors = { home: string; away: string };
 /** The market chart's colours (home blue, away orange), used by every chart on the page. */
 const TEAM_COLORS: TeamColors = { home: "var(--info)", away: "var(--warn)" };
 
-const SEVERITY_BADGE: Record<string, { label: string; className: string }> = {
+const SEVERITY_BADGE: Record<InjurySeverity, { label: string; className: string }> = {
   suspension: { label: "SUSP", className: "border-loss text-loss" },
   high: { label: "OUT", className: "border-warn/60 text-warn" },
   medium: { label: "DOUBT", className: "border-caution/60 text-caution" },
-  low: { label: "50/50", className: "border-muted text-muted" },
-  international: { label: "INTL", className: "border-info/60 text-info" },
-  unknown: { label: "?", className: "border-muted text-muted" },
 };
 
 const STAT_LABELS: { key: string; label: string }[] = [
@@ -842,16 +840,17 @@ function H2HTab({ data, colors }: { data: MatchDetail; colors: TeamColors }) {
 
 
 
-function InjuryList({ injuries }: { injuries: MatchInjury[] }) {
+function InjuryList({ injuries }: { injuries: Absence[] | null }) {
+  if (injuries === null) return <p className="font-data text-xs text-muted">No team news available for this match.</p>;
   if (injuries.length === 0) return <p className="font-data text-xs text-muted">No reported absences.</p>;
   return (
     <div className="space-y-1">
       {injuries.map((inj, i) => {
-        const badge = SEVERITY_BADGE[inj.severity ?? "unknown"] ?? SEVERITY_BADGE.unknown;
+        const badge = SEVERITY_BADGE[inj.severity];
         return (
           <div key={i} className="flex items-center gap-2">
             <span className={`inline-block shrink-0 rounded-md border px-1.5 py-0.5 font-data text-[9px] uppercase tracking-widest ${badge.className}`}>{badge.label}</span>
-            <span className="font-data text-xs text-ink">{inj.playerName}{inj.position ? <span className="text-muted"> · {inj.position}</span> : null}{inj.injuryType && inj.injuryType.toLowerCase() !== "unknown" ? <span className="text-muted"> · {inj.injuryType}</span> : null}</span>
+            <span className="font-data text-xs text-ink">{inj.playerName}{inj.reason ? <span className="text-muted"> · {inj.reason}</span> : null}</span>
           </div>
         );
       })}
