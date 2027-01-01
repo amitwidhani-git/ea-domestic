@@ -16,6 +16,12 @@ export function trackSectionView(params: { section: string; matchId: string }) {
   window.gtag("event", "section_view", { section: params.section, match_id: params.matchId, page: window.location.pathname });
 }
 
+/** Stats pack on the match page: a line added, a ready-made card opened, or the card copied. */
+export function trackStatsPack(params: { action: "add_line" | "preset" | "copy_card"; matchId: string; line?: string }) {
+  if (typeof window === "undefined" || typeof window.gtag !== "function") return;
+  window.gtag("event", "stats_pack", { action: params.action, match_id: params.matchId, line: params.line, page: window.location.pathname });
+}
+
 /** Fires a GA4 affiliate_click event. No-op if gtag hasn't loaded (e.g. consent declined). */
 export function trackAffiliateClick(params: {
   bookmaker: string;
