@@ -32,3 +32,11 @@ const DISPLAY_NAMES: Record<string, string> = {
 export function bookmakerName(key: string): string {
   return DISPLAY_NAMES[key] ?? key.split(/[-_]/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
+
+/**
+ * Betting exchanges (punters bet against each other; commission on winnings). Their prices run a
+ * little higher than bookmakers', so they get their own "Exchange" column instead of competing in
+ * the bookmaker one. Keys as in the odds feed and affiliate ids.
+ */
+const EXCHANGES = new Set(["matchbook", "betfair_ex_uk"]);
+export const isExchange = (bookmaker: string) => EXCHANGES.has(bookmaker);

@@ -13,6 +13,7 @@ import MonsterCasinoPromo from "@/components/MonsterCasinoPromo";
 import Bet247Promo from "@/components/Bet247Promo";
 import BetwayPromo from "@/components/BetwayPromo";
 import VirginBetPromo from "@/components/VirginBetPromo";
+import FooterPromoCarousel from "@/components/FooterPromoCarousel";
 import SpreadexPromo from "@/components/SpreadexPromo";
 import Bet10Promo from "@/components/Bet10Promo";
 import GrosvenorPromo from "@/components/GrosvenorPromo";
@@ -77,7 +78,7 @@ export default async function OffersPage() {
         })}
       </div>
 
-      <VirginBetPromo />
+      <FooterPromoCarousel />
     </div>
   );
 }

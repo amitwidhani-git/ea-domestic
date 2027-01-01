@@ -1,6 +1,6 @@
 import Link from "next/link";
 import TopPromoCarousel from "@/components/TopPromoCarousel";
-import VirginBetPromo from "@/components/VirginBetPromo";
+import FooterPromoCarousel from "@/components/FooterPromoCarousel";
 import InsightsFixtures from "@/components/InsightsFixtures";
 import SettledSignalsSection from "@/components/SettledSignalsSection";
 import { getArticles, getEvSignals, getKickedOffTodayCount, getOddsFeed, getSettledEvSignals } from "@/lib/data";
@@ -40,7 +40,7 @@ export default async function InsightsPage() {
           </ul>
         )}
       </section>
-      <VirginBetPromo />
+      <FooterPromoCarousel />
     </div>
   );
 }

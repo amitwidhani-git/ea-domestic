@@ -14,6 +14,7 @@ import SpinzwinPromo from "@/components/SpinzwinPromo";
 import Bet247Promo from "@/components/Bet247Promo";
 import BetwayPromo from "@/components/BetwayPromo";
 import VirginBetPromo from "@/components/VirginBetPromo";
+import FooterPromoCarousel from "@/components/FooterPromoCarousel";
 import SpreadexPromo from "@/components/SpreadexPromo";
 import BetfredPromo from "@/components/BetfredPromo";
 import MatchbookPromo from "@/components/MatchbookPromo";
@@ -207,7 +208,7 @@ export default async function TeamsPage() {
             );
           })}
 
-          <VirginBetPromo />
+          <FooterPromoCarousel />
         </div>
       </EuroFilterProvider>
     </Suspense>

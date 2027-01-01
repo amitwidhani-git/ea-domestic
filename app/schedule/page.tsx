@@ -18,6 +18,7 @@ import FruityKingPromo from "@/components/FruityKingPromo";
 import MonsterCasinoPromo from "@/components/MonsterCasinoPromo";
 import SpinzwinPromo from "@/components/SpinzwinPromo";
 import VirginBetPromo from "@/components/VirginBetPromo";
+import FooterPromoCarousel from "@/components/FooterPromoCarousel";
 import SpreadexPromo from "@/components/SpreadexPromo";
 import Bet10Promo from "@/components/Bet10Promo";
 import BetfredPromo from "@/components/BetfredPromo";
@@ -464,7 +465,7 @@ function SchedulePageInner() {
         </section>
         );
       })}
-      <VirginBetPromo />
+      <FooterPromoCarousel />
 
       <SubscribeRegister source="schedule" compact={false} />
     </div>

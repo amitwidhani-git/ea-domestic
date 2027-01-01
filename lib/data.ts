@@ -18,7 +18,7 @@ import { getLiveApiFixtures, getLiveFixtureEvents } from "./liveScores";
 import { mapMatchEvent, type MatchEvent } from "./matchEvents";
 import { getLiveOddsForFixtures } from "./liveFixtures";
 import { MIN_EV, deVig, type Triple } from "./marketDisplay";
-import { bestPrice as sharedBestPrice } from "./bestPrice";
+import { bestPrice as sharedBestPrice, splitBestPrice } from "./bestPrice";
 
 /** Runs `fn` over `items` with at most `limit` in flight at once, preserving order. */
 async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -463,6 +463,7 @@ async function buildSignalRows(d: Db, matchIds: string[], includeNonValue: boole
     let bestBookmaker = fallback.bestBookmaker;
     let cta = ctaByBookmaker.get(bestBookmaker) ?? null;
     let marketProb = fallback.marketProb;
+    let book: EvOutcome["book"] = null, exchange: EvOutcome["exchange"] = null;
 
     const rows = (snapsByMatch.get(mid) ?? [])
       .map((snap) => {
@@ -485,9 +486,14 @@ async function buildSignalRows(d: Db, matchIds: string[], includeNonValue: boole
         bestBookmaker = top.bookmaker;
         cta = top.cta;
       }
+      // Display only: the Bookmaker and Exchange columns, each ranked on its own.
+      const split = splitBestPrice(rows.map((r) => ({ bookmaker: r.bookmaker, prices: { [selection]: r.price }, cta: r.cta })), selection);
+      const quote = (b: typeof split.bookmaker.best) => (b ? { price: b.price, bookmaker: b.bookmaker, cta: b.partner ? b.cta : null } : null);
+      book = quote(split.bookmaker.best);
+      exchange = quote(split.exchange.best);
     }
 
-    return { selection, model_prob: fallback.modelProb, market_prob: marketProb, ev: fallback.ev, best_price: bestPrice, best_bookmaker: bestBookmaker, cta };
+    return { selection, model_prob: fallback.modelProb, market_prob: marketProb, ev: fallback.ev, best_price: bestPrice, best_bookmaker: bestBookmaker, cta, book, exchange };
   }
 
   // Odds-only row: prediction + live bookmaker prices, no stored value signal.

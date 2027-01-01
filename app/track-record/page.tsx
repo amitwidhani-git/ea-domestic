@@ -2,11 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import TopPromoCarousel from "@/components/TopPromoCarousel";
 import VirginBetPromo from "@/components/VirginBetPromo";
+import FooterPromoCarousel from "@/components/FooterPromoCarousel";
 import SpreadexPromo from "@/components/SpreadexPromo";
 import GrosvenorPromo from "@/components/GrosvenorPromo";
 import Bet10Promo from "@/components/Bet10Promo";
 import TrackRecordDashboard, { SHOW_FULL_RESULTS_LINK, TABS, type TrackRecordTab } from "@/components/track-record/TrackRecordDashboard";
 import { buildReport, getGameRecord, getLiveFacts, getMarketStats, getRecordStats, getSnapshot, parseGameQuery } from "@/lib/trackRecord";
+import { getLatestDayBoard } from "@/lib/matchReports/data";
+import { DayBoard } from "@/components/match/MatchAnalysis";
 
 // Fallback refresh. Data is cached per query in lib/trackRecord (snapshot hourly,
 // live facts and Game record every 5 min) and flushed on demand by
@@ -42,13 +45,14 @@ export default async function TrackRecordPage({ searchParams }: { searchParams: 
   const tab = parseTab(sp);
   const gameQuery = parseGameQuery(sp);
 
-  const [snap, live, stats, market, games] = await Promise.all([
+  const [snap, live, stats, market, games, day] = await Promise.all([
     getSnapshot("all-time"),
     getLiveFacts(),
     getRecordStats(),
     // A failed live comparison falls back to the weekly snapshot rather than taking the page down.
     getMarketStats().catch((e) => { console.error("[track-record] live market comparison failed, using snapshot:", e); return null; }),
     tab === "games" ? getGameRecord(gameQuery) : Promise.resolve(null),
+    getLatestDayBoard(),
   ]);
   const report = snap ? buildReport(snap, live, stats, market) : null;
   const gameLeagues = report ? report.competitions.filter((c) => c.n > 0).map(({ code, name }) => ({ code, name })) : [];
@@ -74,6 +78,8 @@ export default async function TrackRecordPage({ searchParams }: { searchParams: 
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       )}
       <TopPromoCarousel />
+
+      {day && <DayBoard rows={day.rows} date={day._id} />}
 
       {report ? (
         <TrackRecordDashboard report={report} tab={tab} games={games} gameQuery={gameQuery} gameLeagues={gameLeagues} />
@@ -105,7 +111,7 @@ export default async function TrackRecordPage({ searchParams }: { searchParams: 
         </div>
       </section>
 
-      <VirginBetPromo />
+      <FooterPromoCarousel />
     </div>
   );
 }

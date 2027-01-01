@@ -7,6 +7,9 @@ import { useBackFrom } from "@/lib/useBackFrom";
 import { LEAGUE_CODES } from "@/lib/leagues";
 import type { League } from "@/lib/types";
 import type { ResultRow, ResultsResponse, ResultsOutcome, ResultPrediction, ResultEvSignal } from "@/lib/results";
+import MatchTeaser, { linkText, type TeaserItem } from "@/components/match/MatchTeaser";
+
+type ResultsResponseWithTeasers = ResultsResponse & { teasers?: Record<string, TeaserItem> };
 
 const LEAGUES: League[] = LEAGUE_CODES;
 const OUTCOMES: { key: ResultsOutcome; label: string }[] = [
@@ -115,7 +118,7 @@ function SignalsCell({ signals }: { signals: ResultEvSignal[]; }) {
   );
 }
 
-function ResultCard({ r, backFrom }: { r: ResultRow; backFrom: string }) {
+function ResultCard({ r, backFrom, teaser }: { r: ResultRow; backFrom: string; teaser?: TeaserItem }) {
   const correct = r.prediction?.modelCorrect === true;
   const wrong = r.prediction?.modelCorrect === false;
   const tint = correct ? "border-accent/20 bg-accent/5" : wrong ? "border-loss/20 bg-loss/5" : "border-line bg-panel";
@@ -157,16 +160,26 @@ function ResultCard({ r, backFrom }: { r: ResultRow; backFrom: string }) {
           View stats →
         </Link>
       </div>
+
+      {/* Match report teaser, when one's been published for this fixture */}
+      {teaser && (
+        <div className="sm:col-span-12">
+          <MatchTeaser
+            item={teaser}
+            label={linkText(r.homeTeam.name, r.awayTeam.name, r.score ? `${r.score.home}-${r.score.away}` : "–")}
+          />
+        </div>
+      )}
     </article>
   );
 }
 
-export default function ResultsBrowser({ initial }: { initial: ResultsResponse }) {
+export default function ResultsBrowser({ initial }: { initial: ResultsResponseWithTeasers }) {
   const backFrom = useBackFrom();
   const [leagues, setLeagues] = useState<League[]>([]);
   const [outcome, setOutcome] = useState<ResultsOutcome>("all");
   const [range, setRange] = useState<"7" | "30" | "season">("30");
-  const [data, setData] = useState<ResultsResponse>(initial);
+  const [data, setData] = useState<ResultsResponseWithTeasers>(initial);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const didMount = useRef(false);
@@ -188,7 +201,7 @@ export default function ResultsBrowser({ initial }: { initial: ResultsResponse }
     setLoading(true);
     fetch(`/api/results?${buildParams(0)}`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((json: ResultsResponse | null) => { if (!cancelled && json) setData(json); })
+      .then((json: ResultsResponseWithTeasers | null) => { if (!cancelled && json) setData(json); })
       .catch(() => {})
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -199,8 +212,8 @@ export default function ResultsBrowser({ initial }: { initial: ResultsResponse }
     setLoadingMore(true);
     fetch(`/api/results?${buildParams(data.results.length)}`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((json: ResultsResponse | null) => {
-        if (json) setData((prev) => ({ ...json, results: [...prev.results, ...json.results] }));
+      .then((json: ResultsResponseWithTeasers | null) => {
+        if (json) setData((prev) => ({ ...json, results: [...prev.results, ...json.results], teasers: { ...prev.teasers, ...json.teasers } }));
       })
       .catch(() => {})
       .finally(() => setLoadingMore(false));
@@ -296,7 +309,7 @@ export default function ResultsBrowser({ initial }: { initial: ResultsResponse }
               <div key={g.key}>
                 <h2 className="mb-2 font-data text-[11px] uppercase tracking-widest text-muted">{g.label}</h2>
                 <div className="space-y-2">
-                  {g.rows.map((r) => <ResultCard key={r.matchId} r={r} backFrom={backFrom} />)}
+                  {g.rows.map((r) => <ResultCard key={r.matchId} r={r} backFrom={backFrom} teaser={data.teasers?.[r.matchId]} />)}
                 </div>
               </div>
             ))}

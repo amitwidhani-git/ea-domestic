@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { getDb, getArticles } from "@/lib/data";
 import { LEAGUE_CODES, leagueHubPath } from "@/lib/leagues";
+import { articleDates } from "@/lib/matchReports/sitemap";
 
 // Served at /sitemap.xml. Rebuilt at most once an hour so new fixtures are
 // listed days before kick-off.
@@ -42,6 +43,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     .toArray();
 
   const articles = await getArticles();
+  const dates = await articleDates(d, matches.map((m) => String(m._id)));
 
   return [
     ...STATIC_PAGES.map((p) => ({ url: url(p.path), changeFrequency: p.changeFrequency, priority: p.priority })),
@@ -50,9 +52,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       .filter((code) => (LEAGUE_CODES as string[]).includes(code))
       .map((code) => ({ url: url(leagueHubPath(code as (typeof LEAGUE_CODES)[number])), changeFrequency: "daily" as const, priority: 0.9 })),
     ...matches.map((m) => {
+      const id = String(m._id);
       const upcoming = String(m.kickoffUtc) >= new Date(now).toISOString();
+      const lastModified = dates.get(id);
       return {
-        url: url(`/matches/${String(m._id)}`),
+        url: url(`/matches/${id}`),
+        ...(lastModified && { lastModified }),
         changeFrequency: upcoming ? ("hourly" as const) : ("weekly" as const),
         priority: upcoming ? 0.9 : 0.5,
       };
