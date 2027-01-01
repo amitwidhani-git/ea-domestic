@@ -58,7 +58,7 @@ export default function MatchReport({
           {/* Pilot: a real section heading, so the article's H3s sit under "Match report", not under the odds. */}
           {pilot && <h2 className="mb-3 font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Match report</h2>}
           <p className="mb-2 font-body text-xs font-medium text-muted">
-            EdgeIQ match report · <time dateTime={data.dateModified}>Updated {ukStamp(data.dateModified)}</time>
+            {pilot ? "EdgeIQ" : "EdgeIQ match report"} · <time dateTime={data.dateModified}>Updated {ukStamp(data.dateModified)}</time>
           </p>
           <p className="font-body text-base font-semibold leading-snug text-ink sm:text-lg">{report.verdict}</p>
         </div>
