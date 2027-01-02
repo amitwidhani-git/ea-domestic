@@ -32,7 +32,9 @@ import MatchReport from "@/components/match/MatchReport";
 import MatchPreview from "@/components/match/MatchPreview";
 import { GoalsChart } from "@/components/match/PreviewCharts";
 import InlinePickPrice from "@/components/match/InlinePickPrice";
+import ShareMatchCard from "@/components/match/ShareMatchCard";
 import StatsPack from "@/components/match/StatsPack";
+import { matchCardMeta, matchCardPath } from "@/lib/matchCard";
 import type { StatsPack as StatsPackData } from "@/lib/statsPackCore";
 import { planSections } from "@/lib/matchReports/sectionTopics";
 
@@ -547,6 +549,11 @@ export default function MatchLiveUpdater({
           <p className="mt-3 text-center font-body text-xs text-muted">
             {leagueHubPathFor(fixture.league) ? <Link href={leagueHubPathFor(fixture.league)!} className="hover:text-ink hover:underline underline-offset-2">{leagueLabel}</Link> : leagueLabel}{showKickoff ? "" : ` · ${fmtKickoff(fixture.kickoffUtc)}`}{fixture.venue ? ` · ${fixture.venue}` : ""}{fixture.referee ? ` · Ref: ${fixture.referee}` : ""}
           </p>
+          {marketPhase !== "OFF" && (
+            <div className="mt-3 flex justify-center">
+              <ShareMatchCard matchId={matchId} text={matchCardMeta(data).alt} image={matchCardPath(data, "post")} />
+            </div>
+          )}
         </div>
         {(latest || phase === "LIVE" || (phase !== "PRE" && data.stats)) && (
           <div className="mt-3 flex min-h-5 flex-wrap items-center justify-between gap-x-6 gap-y-2">

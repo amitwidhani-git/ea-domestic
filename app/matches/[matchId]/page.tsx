@@ -18,6 +18,7 @@ import type { MatchAffiliateData } from "@/lib/affiliateMatch";
 import { buildNextMatches, getPublishedPreview, getPublishedReport } from "@/lib/matchReports/data";
 import { reportMetadata } from "@/lib/matchReports/seo";
 import { getStatsPack } from "@/lib/statsPack";
+import { matchCardMeta } from "@/lib/matchCard";
 import type { StoredReport } from "@/lib/matchReports/types";
 
 /** Affiliate-feed prices for the match page (FEATURE_AFFILIATE_LIVE_ODDS); undefined when off or not linked. */
@@ -55,12 +56,13 @@ export async function generateMetadata({ params }: { params: Promise<{ matchId: 
   const description = fav
     ? `EdgeIQ gives ${fav[0]} ${pct(fav[1])}% to win. Probabilities, form and value vs the odds, logged before kick-off.`
     : `${home} vs ${away} prediction from EdgeIQ: probabilities, form and value vs the odds, logged before kick-off.`;
+  const images = [matchCardMeta(d)];
   const base: Metadata = {
     title,
     description,
     alternates: { canonical: `https://www.edgeanalysts.com/matches/${d.fixture.matchId}` },
-    openGraph: { title: `${title} | Edge Analysts`, description },
-    twitter: { card: "summary_large_image", title: `${title} | Edge Analysts`, description },
+    openGraph: { title: `${title} | Edge Analysts`, description, images },
+    twitter: { card: "summary_large_image", title: `${title} | Edge Analysts`, description, images },
   };
   // reportMetadata() expects StoredReport's real Date fields; getPublishedReport() converts
   // them to ISO strings for client-component safety, so they're reconstructed for this
@@ -70,7 +72,7 @@ export async function generateMetadata({ params }: { params: Promise<{ matchId: 
     // fields the client-safe projection drops (reasons/angle/factsHash) are never touched.
     const forMeta = { ...report, datePublished: report.datePublished ? new Date(report.datePublished) : null, dateModified: new Date(report.dateModified) } as unknown as StoredReport;
     const repMeta = reportMetadata(forMeta);
-    if (repMeta) return { ...base, ...repMeta };
+    if (repMeta) return { ...base, ...repMeta, openGraph: { ...repMeta.openGraph, images } };
   }
   if (preview?.report?.metaDescription) {
     const d2 = preview.report.metaDescription;

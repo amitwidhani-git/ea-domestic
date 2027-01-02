@@ -1,7 +1,7 @@
-/** Fires a GA4 share event (article share buttons). No-op if gtag hasn't loaded. */
-export function trackShare(params: { method: string; slug: string }) {
+/** Fires a GA4 share event (article and match share buttons). No-op if gtag hasn't loaded. */
+export function trackShare(params: { method: string; slug: string; type?: "article" | "match" | "match_card" }) {
   if (typeof window === "undefined" || typeof window.gtag !== "function") return;
-  window.gtag("event", "share", { method: params.method, content_type: "article", item_id: params.slug });
+  window.gtag("event", "share", { method: params.method, content_type: params.type ?? "article", item_id: params.slug });
 }
 
 /** Match page sticky jump link clicked (replaces the old tab bar, 22 Nov 2026). */
