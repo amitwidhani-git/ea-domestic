@@ -264,6 +264,7 @@ export default function MatchLiveUpdater({
               elapsed: live.elapsed ?? prev.fixture.elapsed,
               extra: live.extra ?? prev.fixture.extra,
               score: live.score ?? prev.fixture.score,
+              penaltyScore: live.penaltyScore ?? prev.fixture.penaltyScore,
             },
             // /live forwards match_stats.events in its raw (pipeline) shape —
             // same mapping the initial SSR load goes through, so a live goal's
@@ -272,6 +273,8 @@ export default function MatchLiveUpdater({
               ? (live.events as RawMatchEvent[]).map((e) => mapMatchEvent(e, initialData.homeTeam.apiFootballId))
               : prev.events,
             stats: live.stats ?? prev.stats,
+            lineups: live.lineups ?? prev.lineups,
+            playerStats: live.playerStats ?? prev.playerStats,
           }));
           setLastUpdated(new Date());
         })
@@ -378,7 +381,7 @@ export default function MatchLiveUpdater({
   // ── sections, placed as in the spec v3 4.2 diagram ──
   const h2h = data.headToHead;
   const hasH2H = !!h2h && (h2h.meetings.length > 0 || h2h.homeWins + h2h.draws + h2h.awayWins > 0);
-  // Player ratings arrive the morning after the match.
+  // Player ratings: straight from API-Football once the match ends, then saved by the next morning's job.
   const homeRatings = phase === "POST" ? teamRatings(data.playerStats, homeTeam.apiFootballId) : [];
   const awayRatings = phase === "POST" ? teamRatings(data.playerStats, awayTeam.apiFootballId) : [];
   const hasRatings = [homeRatings, awayRatings].every((t) => t.some((p) => p.rating != null));

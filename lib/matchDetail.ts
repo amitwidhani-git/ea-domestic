@@ -7,6 +7,7 @@
 import { MongoClient, type Db } from "mongodb";
 import { cache } from "react";
 import { normalizeMeeting, computeH2H } from "./h2h";
+import { getFullTime, needsFullTime } from "./fullTime";
 import { teamAbsences, type Absence, type FixtureAbsences } from "./injuries";
 import { mapMatchEvent, type MatchEvent, type RawMatchEvent } from "./matchEvents";
 import { getLiveOverlayFor, getLiveFixtureEvents, getLiveFixtureStats } from "./liveScores";
@@ -296,6 +297,8 @@ async function loadMatchDetail(matchId: string): Promise<MatchDetail | null> {
   // Promise.all — only fetched once we already know the match is live.
   const liveStats = liveOverlay ? await getLiveFixtureStats(apiId as number, homeTeam.apiFootballId) : null;
 
+  const fullTime = !liveOverlay && needsFullTime(match, matchStats) ? await getFullTime(apiId, homeTeam.apiFootballId) : null;
+
   // Normalise meetings to the UI shape and recompute the win split from the
   // actual results, attributed to this fixture's two teams (the stored counts
   // dropped a side's away wins).
@@ -312,12 +315,12 @@ async function loadMatchDetail(matchId: string): Promise<MatchDetail | null> {
       league: match.league ?? null,
       season: match.season ?? null,
       kickoffUtc: match.kickoffUtc ?? null,
-      status: liveOverlay ? "LIVE" : (matchStats?.status ?? match.status ?? null),
-      afStatus: liveOverlay ? liveOverlay.status : (matchStats?.afStatus ?? null),
+      status: liveOverlay ? "LIVE" : fullTime ? "FINISHED" : (matchStats?.status ?? match.status ?? null),
+      afStatus: liveOverlay ? liveOverlay.status : (fullTime?.afStatus ?? matchStats?.afStatus ?? null),
       elapsed: liveOverlay ? liveOverlay.elapsed : (matchStats?.elapsed ?? null),
       extra: liveOverlay ? liveOverlay.extra : (matchStats?.extra ?? null),
-      score: liveOverlay ? { home: liveOverlay.homeScore ?? 0, away: liveOverlay.awayScore ?? 0 } : (match.score ?? null),
-      penaltyScore: match.penaltyScore ?? null,
+      score: liveOverlay ? { home: liveOverlay.homeScore ?? 0, away: liveOverlay.awayScore ?? 0 } : (fullTime?.score ?? match.score ?? null),
+      penaltyScore: fullTime?.penaltyScore ?? match.penaltyScore ?? null,
       venue: match.venue ?? null,
       referee: matchStats?.referee ?? match.referee ?? null,
       apiFootballFixtureId: apiId,
@@ -336,10 +339,10 @@ async function loadMatchDetail(matchId: string): Promise<MatchDetail | null> {
         }
       : null,
     evSignals: evSignals.map(mapEvSignal),
-    stats: liveStats ?? matchStats?.stats ?? null,
-    events: (liveOverlay ? liveEvents : ((matchStats?.events ?? []) as RawMatchEvent[])).map((e) => mapMatchEvent(e, homeTeam.apiFootballId)),
-    lineups: matchStats?.lineups ?? null,
-    playerStats: matchStats?.playerStats ?? [],
+    stats: liveStats ?? fullTime?.stats ?? matchStats?.stats ?? null,
+    events: (liveOverlay ? liveEvents : ((fullTime?.events.length ? fullTime.events : matchStats?.events ?? []) as RawMatchEvent[])).map((e) => mapMatchEvent(e, homeTeam.apiFootballId)),
+    lineups: fullTime?.lineups ?? matchStats?.lineups ?? null,
+    playerStats: matchStats?.playerStats?.length ? matchStats.playerStats : (fullTime?.playerStats ?? []),
     homeInjuries: teamAbsences(absences, homeTeam.apiFootballId),
     awayInjuries: teamAbsences(absences, awayTeam.apiFootballId),
     homeNews: homeNews.map(mapNews),
