@@ -3,7 +3,7 @@ import { useId, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { CONSENT_TEXT } from "@/lib/subscribeFlag";
 
-/** Email sign-up form, shared by the pop-up and the card on match and schedule pages. */
+/** Email sign-up form, shared by the pop-up and the sign-up at the foot of match pages and Insights. */
 export default function SubscribeForm({ source }: { source: string }) {
   const id = useId();
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
@@ -31,7 +31,7 @@ export default function SubscribeForm({ source }: { source: string }) {
 
   if (status === "done") {
     return (
-      <div role="status" className="mt-4 rounded-[9px] border border-line bg-panel2 p-4 font-body text-sm text-ink">
+      <div role="status" className="mt-4 border-l-[3px] border-accent pl-3 font-body text-sm text-ink">
         <p className="font-bold">Check your inbox</p>
         <p className="mt-1 text-muted">
           Press the button in our email to confirm. Nothing there? Look in your spam folder. If you&apos;re already on the list, we won&apos;t send another.

@@ -43,9 +43,9 @@ export default function GameRecord({
         <label>
           Result
           <select name="result" defaultValue={query.outcome}>
-            <option value="all">Correct and wrong</option>
+            <option value="all">All picks</option>
             <option value="correct">Correct only</option>
-            <option value="wrong">Wrong only</option>
+            <option value="wrong">Didn&apos;t land only</option>
           </select>
         </label>
         <label>
@@ -79,6 +79,7 @@ export default function GameRecord({
                 <th>EdgeIQ probability</th>
                 <th>Result</th>
                 <th>Correct</th>
+                <th>Report</th>
                 <th>Logged at</th>
               </tr>
             </thead>
@@ -100,6 +101,11 @@ export default function GameRecord({
                     <Link href={`/matches/${r.matchId}?from=${from}`} title="Open match centre">{r.score}</Link>
                   </td>
                   <td data-label="Correct" className={r.correct ? "ok" : "no"}>{r.correct ? "Yes" : "No"}</td>
+                  <td data-label="Report" className="rep">
+                    {r.hasReport
+                      ? <Link href={`/matches/${r.matchId}?from=${from}`} aria-label={`Read the ${r.home.name} v ${r.away.name} match report`}>Read report</Link>
+                      : <Link href={`/matches/${r.matchId}?from=${from}`} className="mut">Match centre</Link>}
+                  </td>
                   <td data-label="Logged at" className="mut">{r.loggedAt}</td>
                 </tr>
               ))}

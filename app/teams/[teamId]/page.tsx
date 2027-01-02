@@ -4,17 +4,18 @@ import type { Metadata } from "next";
 import { MongoClient, type Db } from "mongodb";
 import ClubCrest from "@/components/ClubCrest";
 import LeagueBadge from "@/components/LeagueBadge";
-import ProbBar from "@/components/ProbBar";
-import FrozenStamp from "@/components/FrozenStamp";
 import VirginBetPromo from "@/components/VirginBetPromo";
 import Bet247Promo from "@/components/Bet247Promo";
 import MatchTeaser, { linkText } from "@/components/match/MatchTeaser";
-import type { League } from "@/lib/types";
+import type { EvSignal, League } from "@/lib/types";
 import { teamAbsences, type FixtureAbsences, type InjurySeverity } from "@/lib/injuries";
 import { decodeParam } from "@/lib/decodeParam";
 import { cache } from "react";
 import { seoTeamName, pct, ukDay } from "@/lib/seo";
 import { getRecentReports } from "@/lib/matchReports/data";
+import ValueSignalCard, { FeedHeader } from "@/components/ValueSignalCard";
+import { getOddsFeed } from "@/lib/data";
+import { withAffiliateOdds } from "@/lib/affiliateOdds";
 
 export const dynamic = "force-dynamic";
 
@@ -215,7 +216,6 @@ function formatSourceLabel(source: string): string {
   return source.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
 
-const PICK_LABEL = { home: "Home win", draw: "Draw", away: "Away win" } as const;
 
 // Shared by generateMetadata and the page so each request queries once.
 const getTeamOnce = cache(getTeam);
@@ -258,9 +258,9 @@ function RatingCard({ label, value }: { label: string; value: number | null }) {
   const display = value == null ? "—" : `${value >= 0 ? "+" : ""}${value.toFixed(2)}`;
   const colour = value == null ? "text-muted" : value > 0 ? "text-accent" : value < 0 ? "text-loss" : "text-ink";
   return (
-    <div className="border border-line bg-panel p-4">
+    <div className="py-4 pl-4 first:pl-0">
       <p className="font-data text-[10px] uppercase tracking-widest text-muted">{label}</p>
-      <p className={`mt-1 font-display text-3xl ${colour}`}>{display}</p>
+      <p className={`mt-1 font-display text-2xl sm:text-3xl ${colour}`}>{display}</p>
     </div>
   );
 }
@@ -278,6 +278,11 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
     getRecentReports({ teamId }, 5),
   ]);
   const nextFixture = fixtures[0];
+  // Fixtures with odds get the homepage card (same feed and affiliate prices as Insights); the rest are plain rows.
+  const feedById = new Map((await getOddsFeed()).map((f) => [f.match_id, f]));
+  const fixtureCards = await withAffiliateOdds(fixtures.map((f) => feedById.get(String(f.match._id))).filter((f): f is EvSignal => !!f));
+  const carded = new Set(fixtureCards.map((f) => f.match_id));
+  const laterFixtures = fixtures.filter((f) => !carded.has(String(f.match._id)));
   const absences = await getAbsences(nextFixture?.match, team.aliases?.apiFootball ?? null);
 
   return (
@@ -299,7 +304,7 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
             <LeagueBadge league={team.league} />
             <span className="font-data text-xs text-muted">2026-27</span>
             <span className="font-data text-xs text-muted">
-              {team.elo != null ? `Elo ${team.elo}` : "New to our model"}
+              {team.elo != null ? `Elo ${Math.round(team.elo)}` : "New to our model"}
             </span>
             {team.coach && <span className="font-data text-xs text-muted">Coach: {team.coach}</span>}
             {team.venue && <span className="font-data text-xs text-muted">{team.venue}{team.city ? `, ${team.city}` : ""}</span>}
@@ -310,51 +315,58 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
       {/* ── MODEL RATINGS ────────────────────────────────────────── */}
       <section>
         <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Model Intelligence</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        {/* Flat figures row: three columns split by hairlines, no tiles (one row on phones too). */}
+        <div className="mt-4 grid grid-cols-3 divide-x divide-line/60 border-y border-line">
           <RatingCard label="Attack" value={ratings.att} />
           <RatingCard label="Defence" value={ratings.deff} />
-          <div className="border border-line bg-panel p-4">
+          <div className="py-4 pl-4">
             <p className="font-data text-[10px] uppercase tracking-widest text-muted">Elo</p>
-            <p className="mt-1 font-display text-3xl text-ink">
-              {team.elo != null ? team.elo : "Pending"}
+            <p className="mt-1 font-display text-2xl text-ink sm:text-3xl">
+              {team.elo != null ? Math.round(team.elo) : "Pending"}
             </p>
           </div>
         </div>
       </section>
 
       {/* ── NEXT FIXTURES ────────────────────────────────────────── */}
-      <section>
+      {/* Same homepage fixture cards as Insights and Related fixtures (crests, EdgeIQ, Market, Bookmaker, Exchange).
+          Fixtures whose odds aren't out yet follow as plain linked rows, so every upcoming match page is linked. */}
+      <section className="space-y-3">
         <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Next Fixtures</h2>
         {fixtures.length === 0 ? (
-          <p className="mt-4 font-body text-[13px] text-muted">No upcoming fixtures scheduled.</p>
+          <p className="font-body text-[13px] text-muted">No upcoming fixtures scheduled.</p>
         ) : (
-          <div className="mt-4 divide-y divide-line/60 border border-line">
-            {fixtures.map(({ match, prediction, homeName, awayName }) => (
-              <div
-                key={match._id}
-                className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="flex items-center gap-3">
-                  <LeagueBadge league={match.league} />
-                  <div>
-                    <p className="font-data text-[10px] text-muted">{kickoffLabel(match.kickoffUtc)}</p>
-                    <p className="font-body text-[13px] font-semibold">
-                      {homeName} <span className="text-muted">v</span> {awayName}
-                    </p>
-                  </div>
+          <>
+            {fixtureCards.length > 0 && (
+              <>
+                <FeedHeader />
+                <div className="grid gap-x-8 gap-y-8 sm:grid-cols-2 sm:gap-y-10 lg:grid-cols-1 lg:gap-y-0">
+                  {fixtureCards.map((s) => <ValueSignalCard key={s.match_id} signal={s} oddsFmt="dec" featured flat />)}
                 </div>
-                {prediction ? (
-                  <div className="flex flex-col gap-1 sm:w-40 sm:items-end">
-                    <span className="font-data text-xs text-accent">{PICK_LABEL[prediction.pick]}</span>
-                    <ProbBar probs={prediction.probs} pick={prediction.pick} />
-                    <FrozenStamp frozenAt={prediction.frozenAt} hash={prediction.hash} />
-                  </div>
-                ) : (
-                  <span className="font-data text-xs text-muted">Prediction locks before kick-off</span>
-                )}
+              </>
+            )}
+            {laterFixtures.length > 0 && (
+              <div className={fixtureCards.length > 0 ? "pt-6" : ""}>
+                {fixtureCards.length > 0 && <p className="font-body text-xs font-medium text-muted">Odds not out yet</p>}
+                <ul className="mt-2 divide-y divide-line/60 border-y border-line">
+                  {laterFixtures.map(({ match, homeName, awayName }) => (
+                    <li key={match._id} className="flex items-center gap-3 py-3">
+                      <LeagueBadge league={match.league} />
+                      <div className="min-w-0">
+                        <p className="font-data text-[11px] text-muted">{kickoffLabel(match.kickoffUtc)}</p>
+                        <Link
+                          href={`/matches/${match._id}?from=${encodeURIComponent(`/teams/${teamId}`)}`}
+                          className="font-body text-[14px] font-semibold text-ink underline-offset-4 hover:underline"
+                        >
+                          {homeName} <span className="font-normal text-muted">v</span> {awayName}
+                        </Link>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               </div>
-            ))}
-          </div>
+            )}
+          </>
         )}
       </section>
 
@@ -383,9 +395,9 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
             {absences.players.length === 0 ? (
               <p className="mt-4 font-body text-[13px] text-muted">No reported absences.</p>
             ) : (
-              <div className="mt-4 divide-y divide-line/60 border border-line">
+              <div className="mt-4 divide-y divide-line/60 border-y border-line">
                 {absences.players.map((inj) => (
-                  <div key={inj.playerId} className="flex items-center gap-3 px-4 py-2">
+                  <div key={inj.playerId} className="flex items-center gap-3 py-2.5">
                     <span
                       className={`inline-block flex-shrink-0 border px-1.5 py-0.5 font-data text-[9px] uppercase tracking-widest ${SEVERITY_BADGE[inj.severity].className}`}
                     >
@@ -411,9 +423,9 @@ export default async function TeamDetailPage({ params }: { params: Promise<{ tea
           <p className="mt-4 font-body text-[13px] text-muted">No recent news available for this team.</p>
         ) : (
           <>
-            <div className="mt-4 divide-y divide-line/60 border border-line">
+            <div className="mt-4 divide-y divide-line/60 border-y border-line">
               {news.map((article) => (
-                <div key={article._id} className="px-4 py-3">
+                <div key={article._id} className="py-3">
                   <a
                     href={article.url}
                     target="_blank"

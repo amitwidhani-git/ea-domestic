@@ -8,8 +8,7 @@ import GrosvenorPromo from "@/components/GrosvenorPromo";
 import Bet10Promo from "@/components/Bet10Promo";
 import TrackRecordDashboard, { SHOW_FULL_RESULTS_LINK, TABS, type TrackRecordTab } from "@/components/track-record/TrackRecordDashboard";
 import { buildReport, getGameRecord, getLiveFacts, getMarketStats, getRecordStats, getSnapshot, parseGameQuery } from "@/lib/trackRecord";
-import { getLatestDayBoard } from "@/lib/matchReports/data";
-import { DayBoard } from "@/components/match/MatchAnalysis";
+import { getLatestMatchday, getTeaserMap } from "@/lib/matchReports/data";
 
 // Fallback refresh. Data is cached per query in lib/trackRecord (snapshot hourly,
 // live facts and Game record every 5 min) and flushed on demand by
@@ -52,9 +51,11 @@ export default async function TrackRecordPage({ searchParams }: { searchParams: 
     // A failed live comparison falls back to the weekly snapshot rather than taking the page down.
     getMarketStats().catch((e) => { console.error("[track-record] live market comparison failed, using snapshot:", e); return null; }),
     tab === "games" ? getGameRecord(gameQuery) : Promise.resolve(null),
-    getLatestDayBoard(),
+    getLatestMatchday(),
   ]);
   const report = snap ? buildReport(snap, live, stats, market) : null;
+  // Which of the latest 20 picks have a report, so their squares can say so.
+  const recentReportIds = report ? [...(await getTeaserMap(report.recent.map((r) => r.matchId))).keys()] : [];
   const gameLeagues = report ? report.competitions.filter((c) => c.n > 0).map(({ code, name }) => ({ code, name })) : [];
 
   const site = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.edgeanalysts.com";
@@ -79,10 +80,8 @@ export default async function TrackRecordPage({ searchParams }: { searchParams: 
       )}
       <TopPromoCarousel />
 
-      {day && <DayBoard rows={day.rows} date={day._id} />}
-
       {report ? (
-        <TrackRecordDashboard report={report} tab={tab} games={games} gameQuery={gameQuery} gameLeagues={gameLeagues} />
+        <TrackRecordDashboard report={report} tab={tab} games={games} gameQuery={gameQuery} gameLeagues={gameLeagues} matchday={day} recentReportIds={recentReportIds} />
       ) : (
         <section>
           <h1 className="font-display text-[clamp(1.75rem,4.2vw,2.125rem)] font-semibold leading-[1.12] tracking-[-0.025em]">Track record</h1>

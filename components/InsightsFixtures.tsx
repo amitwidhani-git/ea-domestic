@@ -240,7 +240,7 @@ function TierFilterBar({ tier, onChange }: { tier: NLTier | null; onChange: (t: 
 }
 
 function tabClass(active: boolean): string {
-  return `rounded-[10px] border px-4 py-2 font-data text-xs uppercase tracking-widest transition-colors ${
+  return `rounded-[10px] border px-3 py-1.5 font-data text-[11px] uppercase tracking-widest transition-colors sm:px-4 sm:py-2 sm:text-xs ${
     active ? "border-accent bg-accent/10 text-accent" : "border-line text-ink hover:border-muted"
   }`;
 }
@@ -371,13 +371,16 @@ export default function InsightsFixtures({
 
   return (
     <section>
-      <h1 className="font-display text-[clamp(1.75rem,4.2vw,2.125rem)] font-semibold leading-[1.12] tracking-[-0.025em]">Odds Value Signals</h1>
-      <p className="mt-2 max-w-2xl font-body text-[15px] leading-relaxed text-muted">
-        We compare our model&apos;s predicted chances against the best odds on the market.
-        If our probability differs from the price on offer, that&apos;s considered a Value Signal.
+      <h1 className="font-display text-[clamp(1.75rem,4.2vw,2.125rem)] font-semibold leading-[1.12] tracking-[-0.025em]">
+        {/* Matches the page title Google shows (metadata in app/insights/page.tsx). */}
+        Football Predictions Today &amp; This Week
+      </h1>
+      {/* Kept to a line or two so today's fixtures start higher on phones. */}
+      <p className="mt-2 font-body text-[13px] leading-relaxed text-muted sm:text-[15px]">
+        Our model&apos;s chances against the best price on the market. Where they differ, that&apos;s a Value Signal.
       </p>
 
-      <div className="mt-6 flex flex-wrap gap-3">
+      <div className="mt-4 flex flex-wrap gap-2 sm:mt-6 sm:gap-3">
         <button onClick={() => setTab("signals")} className={tabClass(tab === "signals")}>
           VALUE SIGNALS
         </button>
@@ -395,7 +398,7 @@ export default function InsightsFixtures({
         ) : (
           <>
             {/* timeframe + odds format toggle */}
-            <div className="mt-6 flex flex-wrap items-end gap-x-6 gap-y-2">
+            <div className="mt-3 flex flex-wrap items-end gap-x-6 gap-y-1 sm:mt-6 sm:gap-y-2">
               <div role="group" aria-label="Matchday" className="-mx-4 flex items-end gap-x-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:gap-x-5 sm:px-0 [&::-webkit-scrollbar]:hidden">
                 {WHENS.map((w) => {
                   const n = feed.filter((s) => inWhen(s.kickoff_utc, w.key)).length;
@@ -408,7 +411,7 @@ export default function InsightsFixtures({
                 })}
               </div>
               <div className="ml-auto flex items-center gap-2">
-                <span className="font-data text-[11px] uppercase tracking-widest text-muted">Odds</span>
+                <span className="hidden font-data text-[11px] uppercase tracking-widest text-muted sm:inline">Odds</span>
                 <div className="inline-flex rounded-lg bg-chip p-0.5">
                   {(["frac", "dec"] as OddsFormat[]).map((f) => (
                     <button key={f} onClick={() => setOddsFmt(f)}
@@ -440,7 +443,7 @@ export default function InsightsFixtures({
               const list = signals.filter(inFilter);
               const all = feed.filter(inFilter);
               const kickedOffNote = when === "today" && kickedOffToday > 0 && (
-                <p className="mt-6 font-body text-[13px] text-muted">
+                <p className="mt-4 font-body text-[13px] text-muted sm:mt-6">
                   {kickedOffToday} {kickedOffToday === 1 ? "game has" : "games have"} already kicked off today:{" "}
                   <Link href="/live" className="font-medium text-ink underline-offset-4 hover:underline">follow them live →</Link>
                 </p>
@@ -464,7 +467,7 @@ export default function InsightsFixtures({
                   {kickedOffNote}
                   {featured && (
                   <>
-                  <h2 className="mb-3 mt-8 flex items-center gap-2 font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+                  <h2 className="mb-3 mt-6 flex items-center gap-2 font-body text-[17px] sm:mt-8 font-semibold leading-tight tracking-[-0.01em] text-ink">
                     Biggest edge
                     <span title="Edge = our model's probability minus the probability implied by the best available price. Positive means we rate it likelier than the market does."
                       className="inline-flex h-[15px] w-[15px] cursor-help items-center justify-center rounded-full border border-muted/60 text-[10px] font-bold normal-case tracking-normal text-muted">?</span>

@@ -78,6 +78,8 @@
 .tr .form { display: flex; gap: 4px; flex-wrap: wrap; }
 .tr .dot { width: 20px; height: 20px; border-radius: 3px; background: var(--s2); }
 .tr .dot.w { background: var(--g); }
+.tr a.dot { display: block; transition: outline-color .15s; outline: 2px solid transparent; outline-offset: 1px; }
+.tr a.dot:hover, .tr a.dot:focus-visible { outline-color: var(--ink); }
 
 .tr .vs { display: grid; gap: 14px; }
 .tr .vsrow { display: grid; grid-template-columns: 140px 1fr 60px; gap: 12px; align-items: center; font-size: 14px; }
@@ -119,6 +121,9 @@
 .tr .gr .no { color: var(--mut); font-weight: 600; }
 .tr .gr .lg { display: inline-flex; align-items: center; gap: 6px; }
 .tr .gr .mut { color: var(--mut); }
+.tr .gr .rep a { color: var(--g); font-weight: 600; white-space: nowrap; }
+.tr .gr .rep a.mut { color: var(--mut); font-weight: 500; }
+.tr .gr .rep a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .tr .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; font-size: 13px; color: var(--mut); }
 .tr .pager .off { opacity: 0.4; pointer-events: none; }
 

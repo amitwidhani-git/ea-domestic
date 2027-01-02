@@ -47,11 +47,11 @@ function ClubCard({ team, badges, eloRange }: { team: TeamDoc; badges: League[];
         {team.elo != null ? (
           eloRange ? (
             <>
-              <p className="mt-0.5 font-data text-xs text-muted">Elo {team.elo}</p>
+              <p className="mt-0.5 font-data text-xs text-muted">Elo {Math.round(team.elo)}</p>
               <EloBar elo={team.elo} min={eloRange.min} max={eloRange.max} />
             </>
           ) : (
-            <p className="mt-0.5 font-data text-xs text-muted">Elo {team.elo}</p>
+            <p className="mt-0.5 font-data text-xs text-muted">Elo {Math.round(team.elo)}</p>
           )
         ) : (
           <span className="mt-0.5 inline-block border border-accent px-1.5 py-0.5 font-data text-[9px] uppercase tracking-widest text-accent">

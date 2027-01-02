@@ -9,7 +9,7 @@ import { teamRatings } from "@/lib/playerRatings";
 import { KeyStatsInline, RedCards, redCardCount } from "@/components/KeyStatsStrip";
 import MatchFeed from "@/components/MatchFeed";
 import { LiveCard, useLiveMatches } from "@/components/LiveMatchesBar";
-import { BestOddsPanel, MarketChart, MatchOddsTable, useOddsSnapshots, type Phase as MarketPhase } from "@/components/MatchMarket";
+import { BestOddsPanel, KickoffPrices, MarketChart, MatchOddsTable, useOddsSnapshots, type Phase as MarketPhase } from "@/components/MatchMarket";
 import LineupsModule from "@/components/LineupsModule";
 import { MatchFaq, RelatedFixturesPanel, type RelatedFixtures } from "@/components/MatchExtras";
 import { marketFromBest, type Outcome } from "@/lib/bestPrice";
@@ -55,7 +55,7 @@ const LIVE_FEED_POLL_MS = 30_000;
 // One scrolling page with a sticky jump bar replaces the tabs (spec v3 4.4).
 type SectionKey = "odds" | "pack" | "events" | "lineups" | "h2h" | "stats" | "players" | "preview" | "faq";
 const SECTION_LABEL: Record<SectionKey, string> = {
-  odds: "Odds", pack: "Stats pack", events: "Events", lineups: "Lineups", h2h: "Head to head", stats: "Stats", players: "Player ratings", preview: "Before the match", faq: "FAQ",
+  odds: "Odds", pack: "Stats", events: "Events", lineups: "Lineups", h2h: "Head to head", stats: "Stats", players: "Player ratings", preview: "Before the match", faq: "FAQ",
 };
 /** Site header height (60px + 1px border); the sticky bar sits directly under it. */
 const STICKY_TOP = 61;
@@ -400,7 +400,15 @@ export default function MatchLiveUpdater({
   const orderKey = order.join(",");
   // Once the full report is live it already covers the result, so this section reverts to "Preview".
   // "Before the match" everywhere, except a finished match with no report yet, where the block opens with the result.
-  const sectionLabel = (k: SectionKey) => (k === "preview" && phase === "POST" && !report ? "Result and preview" : SECTION_LABEL[k]);
+  // Section headings. The season stats carry the fixture name ("Chelsea v Newcastle stats"); the in-game
+  // stats say "Live stats" during the match and "Match stats" after it, so the two never share a name.
+  const sectionLabel = (k: SectionKey) =>
+    k === "preview" && phase === "POST" && !report ? "Result and preview"
+    : k === "pack" ? `${homeTeam.name} v ${awayTeam.name} stats`
+    : k === "stats" ? (phase === "LIVE" ? "Live stats" : "Match stats")
+    : SECTION_LABEL[k];
+  // Sticky section bar: short labels.
+  const navLabel = (k: SectionKey) => (k === "pack" ? "Stats" : k === "stats" ? (phase === "LIVE" ? "Live stats" : "Match stats") : sectionLabel(k));
   const node: Record<Exclude<SectionKey, "odds">, React.ReactNode> = {
     pack: statsPack ? (
       <StatsPack pack={statsPack} data={data} rows={marketPhase === "PRE" ? oddsRows : null} affiliate={affiliate?.affiliate ?? null}
@@ -506,7 +514,7 @@ export default function MatchLiveUpdater({
               {order.map((k) => (
                 <a key={k} href={`#${k}`} onClick={() => trackSectionJump({ section: k, matchId })}
                   className={`shrink-0 rounded-full px-3 py-1 font-body text-xs font-semibold transition-colors ${activeSection === k ? "bg-ink text-panel" : "text-muted hover:text-ink"}`}>
-                  {sectionLabel(k)}
+                  {navLabel(k)}
                 </a>
               ))}
             </nav>
@@ -601,6 +609,9 @@ export default function MatchLiveUpdater({
           <Reveal label="Closing odds by bookmaker">
             <BestOddsPanel names={names} phase={marketPhase} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} feed={feedFt} />
           </Reveal>
+        ) : marketPhase === "LIVE" ? (
+          // In-play: bookmaker prices aren't collected after kick-off, so show them as the kick-off record.
+          <KickoffPrices names={names} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} />
         ) : (
           <BestOddsPanel names={names} phase={marketPhase} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} feed={feedFt} />
         )}

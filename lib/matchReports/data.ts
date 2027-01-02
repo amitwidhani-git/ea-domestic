@@ -10,7 +10,7 @@ import { pct } from "@/lib/seo";
 import type { Fixture } from "@/lib/types";
 import type { League } from "@/lib/leagues";
 import { TEASER_FIELDS, type TeaserItem } from "@/components/match/MatchTeaser";
-import type { DayBoardData, NextMatch, StoredReport } from "./types";
+import type { DayBoardData, DayRow, NextMatch, StoredReport } from "./types";
 import type { StoredPreview } from "./previewTypes";
 
 declare global {
@@ -218,4 +218,48 @@ export async function getRecentReports(filter: { league?: League; teamId?: strin
         score,
       };
     });
+}
+
+/** Track Record's "Latest matchday" block: the latest day with reports, how many of its picks were
+ *  right and EdgeIQ's three biggest calls against the market (on the result that happened). Built from the day's report list plus each game's prediction. */
+export interface LatestMatchday {
+  date: string;
+  total: number;
+  correct: number;
+  /** EdgeIQ's three biggest calls against the market, with both clubs for crests. */
+  calls: (DayRow & { home: { name: string; apiFootballId: number | null }; away: { name: string; apiFootballId: number | null }; homeScore: string; awayScore: string })[];
+}
+export async function getLatestMatchday(): Promise<LatestMatchday | null> {
+  const day = await getLatestDayBoard();
+  if (!day || day.rows.length === 0) return null;
+  const db = await getDb();
+  const preds = await db.collection("predictions")
+    .find({ matchId: { $in: day.rows.map((r) => r.id) as never[] } }, { projection: { matchId: 1, pick: 1, probs: 1, modelCorrect: 1 } })
+    .toArray();
+  const predBy = new Map(preds.map((p) => [String(p.matchId), p]));
+  const settled = day.rows.filter((r) => typeof predBy.get(r.id)?.modelCorrect === "boolean");
+  const calls = [...day.rows].filter((r) => r.edge > r.market).sort((a, b) => b.edge - b.market - (a.edge - a.market)).slice(0, 3);
+  // Both clubs for each call (crest + name), from the match and team records.
+  const ms = await db.collection("matches").find({ _id: { $in: calls.map((c) => c.id) as never[] } }, { projection: { homeTeamId: 1, awayTeamId: 1 } }).toArray();
+  const teamIds = [...new Set(ms.flatMap((m) => [String(m.homeTeamId), String(m.awayTeamId)]))];
+  const teams = await db.collection("teams").find({ _id: { $in: teamIds as never[] } }, { projection: { name: 1, "aliases.apiFootball": 1 } }).toArray();
+  const team = new Map(teams.map((t) => [String(t._id), { name: String(t.name), apiFootballId: (t.aliases?.apiFootball as number | undefined) ?? null }]));
+  const matchBy = new Map(ms.map((m) => [String(m._id), m]));
+  const withClubs = calls.map((c) => {
+    const m = matchBy.get(c.id);
+    const [hn, an] = c.label.split(" v ");
+    const [hs, as] = c.score.split("-");
+    return {
+      ...c,
+      home: team.get(String(m?.homeTeamId)) ?? { name: hn, apiFootballId: null },
+      away: team.get(String(m?.awayTeamId)) ?? { name: an, apiFootballId: null },
+      homeScore: hs ?? "", awayScore: as ?? "",
+    };
+  });
+  return {
+    date: day._id,
+    total: settled.length,
+    correct: settled.filter((r) => predBy.get(r.id)!.modelCorrect === true).length,
+    calls: withClubs,
+  };
 }
