@@ -11,6 +11,7 @@ import type { EvSignal } from "@/lib/types";
 import type { RelatedFixtures } from "@/components/MatchExtras";
 import BackLink from "@/components/BackLink";
 import TopPromoCarousel from "@/components/TopPromoCarousel";
+import SubscribeCard from "@/components/SubscribeCard";
 import FooterPromoCarousel from "@/components/FooterPromoCarousel";
 import { affiliateLiveOddsEnabled } from "@/lib/flags";
 import { getKickoffPrices, getMatchMarkets, getPredictionLambdas } from "@/lib/affiliateOdds";
@@ -151,6 +152,7 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
         matchId={matchId} initialData={detail} isLive={isLive} related={related} affiliate={affiliate}
         report={report} preview={preview} reportUrl={reportUrl} next={next} relatedSignals={relatedSignals} statsPack={statsPack}
       />
+      <SubscribeCard source="match" />
       <FooterPromoCarousel />
     </div>
   );

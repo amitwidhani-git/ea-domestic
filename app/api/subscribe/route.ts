@@ -1,184 +1,41 @@
 /**
- * POST /api/subscribe — email capture for the "subscriber" tier.
- * Upserts into the "users" collection and best-effort syncs new
- * subscribers to Brevo (never fails the request if Brevo is down).
+ * POST /api/subscribe — asks for a confirmation email. The answer is the same
+ * whether or not the address is already on the list, so it can't be used to
+ * find out who subscribes.
  */
-import { NextRequest, NextResponse } from "next/server";
-import { MongoClient, MongoServerError, type Db } from "mongodb";
-import crypto from "crypto";
-import type { SiteUser } from "@/lib/userTypes";
+import { NextRequest, NextResponse, after } from "next/server";
+import { brevoReady } from "@/lib/brevo";
+import { allowRequest, cleanEmail, requestSubscription, syncPending } from "@/lib/newsletter";
+import { siteUrl } from "@/lib/siteUrl";
+import { SUBSCRIBE_ENABLED } from "@/lib/subscribeFlag";
 
-declare global {
-  // Persist the client promise across Next.js hot reloads in dev
-  // eslint-disable-next-line no-var
-  var _eaMongoClient: Promise<MongoClient> | undefined;
-  // Ensures the unique email index exists — created once per warm instance
-  // eslint-disable-next-line no-var
-  var _eaUsersIndexEnsured: Promise<void> | undefined;
-}
-
-function getClient(): Promise<MongoClient> {
-  const uri = process.env.MONGODB_URI;
-  if (!uri) throw new Error("MONGODB_URI is not set");
-  if (!global._eaMongoClient) {
-    global._eaMongoClient = new MongoClient(uri, {
-      maxPoolSize: 5,
-      serverSelectionTimeoutMS: 5000,
-    }).connect();
-    global._eaMongoClient.catch(() => {
-      global._eaMongoClient = undefined; // retry next request on failure
-    });
-  }
-  return global._eaMongoClient;
-}
-
-async function db(): Promise<Db> {
-  const client = await getClient();
-  return client.db(process.env.MONGODB_DB ?? "edgeanalysts");
-}
-
-// Guarantees at most one "users" doc per email even under concurrent
-// requests — findOne-then-insert alone has a TOCTOU race, the unique
-// index is what actually prevents duplicates.
-function ensureUsersIndex(): Promise<void> {
-  if (!global._eaUsersIndexEnsured) {
-    global._eaUsersIndexEnsured = db()
-      .then((database) => database.collection<SiteUser>("users").createIndex({ email: 1 }, { unique: true }))
-      .then(() => undefined);
-    global._eaUsersIndexEnsured.catch(() => {
-      global._eaUsersIndexEnsured = undefined; // retry next request on failure
-    });
-  }
-  return global._eaUsersIndexEnsured;
-}
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-async function sendWelcomeEmail(email: string, name: string | undefined, apiKey: string): Promise<void> {
-  try {
-    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "api-key": apiKey,
-      },
-      body: JSON.stringify({
-        to: [{ email, name }],
-        templateId: parseInt(process.env.BREVO_TEMPLATE_ID ?? "1"),
-      }),
-    });
-    if (!res.ok) {
-      console.error("Brevo welcome email failed:", res.status, await res.text().catch(() => ""));
-    }
-  } catch (err) {
-    console.error("Brevo welcome email error:", err);
-  }
-}
-
-async function syncToBrevo(email: string, name: string | undefined): Promise<string | null> {
-  const apiKey = process.env.BREVO_API_KEY;
-  if (!apiKey) return null;
-
-  try {
-    const res = await fetch("https://api.brevo.com/v3/contacts", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "api-key": apiKey,
-      },
-      body: JSON.stringify({
-        email,
-        attributes: { FIRSTNAME: name ?? "" },
-        listIds: [parseInt(process.env.BREVO_LIST_ID ?? "2")],
-        updateEnabled: true,
-      }),
-    });
-    if (!res.ok) {
-      console.error("Brevo contact sync failed:", res.status, await res.text().catch(() => ""));
-      return null;
-    }
-
-    // 201 + { id } for a new contact, 204 with no body when updateEnabled
-    // matched an existing one — both count as a successful sync.
-    const data = await res.json().catch(() => null);
-    const brevoId = data && typeof data.id === "number" ? String(data.id) : null;
-
-    await sendWelcomeEmail(email, name, apiKey);
-
-    return brevoId ?? "synced";
-  } catch (err) {
-    console.error("Brevo sync error:", err);
-    return null;
-  }
-}
+const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
 export async function POST(req: NextRequest) {
-  let body: { email?: unknown; name?: unknown; source?: unknown };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid email" }, { status: 400 });
+  if (!SUBSCRIBE_ENABLED) return fail("Not found", 404);
+
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const email = cleanEmail(body?.email);
+  if (!email) return fail("Enter a valid email address.", 400);
+  if (body?.consent !== true) return fail("Please tick the box to continue.", 400);
+  // Hidden field that people never see. Bots that fill it in get a normal-looking answer.
+  if (body?.website) return NextResponse.json({ status: "check_inbox" });
+
+  if (!brevoReady()) {
+    console.error("Newsletter sign-up is on but Brevo is not configured");
+    return fail("Sign-up isn't available right now. Please try again later.", 503);
   }
 
-  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-  const name = typeof body.name === "string" && body.name.trim() ? body.name.trim() : undefined;
-  const source = typeof body.source === "string" && body.source ? body.source : "unknown";
-
-  if (!EMAIL_RE.test(email)) {
-    return NextResponse.json({ error: "Invalid email" }, { status: 400 });
-  }
-
   try {
-    const users = (await db()).collection<SiteUser>("users");
-    await ensureUsersIndex();
+    const ip = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
+    if (!(await allowRequest(ip))) return fail("Too many attempts. Please try again in an hour.", 429);
 
-    const existing = await users.findOne({ email });
-    if (existing) {
-      if (existing.role === "member") {
-        return NextResponse.json({ status: "already_member" });
-      }
-      return NextResponse.json({ status: "already_subscribed" });
-    }
-
-    // HMAC of the email so /api/unsubscribe can verify a link wasn't forged
-    // for someone else's address: https://edgeanalysts.com/api/unsubscribe?email=...&token=...
-    const unsubscribeToken = crypto
-      .createHmac("sha256", process.env.UNSUBSCRIBE_SECRET ?? "")
-      .update(email)
-      .digest("hex");
-
-    const newUser: SiteUser = {
-      email,
-      role: "subscriber",
-      source,
-      brevoSynced: false,
-      createdAt: new Date(),
-      unsubscribeToken,
-      ...(name ? { name } : {}),
-    };
-
-    let insertedId;
-    try {
-      insertedId = (await users.insertOne(newUser)).insertedId;
-    } catch (err) {
-      if (err instanceof MongoServerError && err.code === 11000) {
-        // Lost the race to a concurrent request for the same email — they're subscribed either way.
-        return NextResponse.json({ status: "already_subscribed" });
-      }
-      throw err;
-    }
-
-    const brevoId = await syncToBrevo(email, name);
-    if (brevoId) {
-      await users.updateOne(
-        { _id: insertedId },
-        { $set: { brevoId, brevoSynced: true } }
-      );
-    }
-
-    return NextResponse.json({ status: "subscribed" });
+    const source = typeof body?.source === "string" && /^[a-z-]{1,30}$/.test(body.source) ? body.source : "unknown";
+    const ok = await requestSubscription(email, source, siteUrl(req.headers.get("host")));
+    after(syncPending);
+    return ok ? NextResponse.json({ status: "check_inbox" }) : fail("We couldn't send your confirmation email. Please try again.", 502);
   } catch (err) {
     console.error("Subscribe API error:", err);
-    return NextResponse.json({ error: "Server error" }, { status: 500 });
+    return fail("Something went wrong. Please try again.", 500);
   }
 }
