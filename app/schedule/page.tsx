@@ -23,7 +23,7 @@ import SpreadexPromo from "@/components/SpreadexPromo";
 import Bet10Promo from "@/components/Bet10Promo";
 import BetfredPromo from "@/components/BetfredPromo";
 import MatchbookPromo from "@/components/MatchbookPromo";
-import SubscribeRegister from "@/components/SubscribeRegister";
+import SubscribeCard from "@/components/SubscribeCard";
 import { useBackFrom } from "@/lib/useBackFrom";
 import { formatMinute } from "@/lib/matchEvents";
 import { IS_CUP, type League } from "@/lib/types";
@@ -467,7 +467,7 @@ function SchedulePageInner() {
       })}
       <FooterPromoCarousel />
 
-      <SubscribeRegister source="schedule" compact={false} />
+      <SubscribeCard source="schedule" />
     </div>
   );
 }
