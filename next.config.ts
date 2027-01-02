@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
-// Email sign-up: on for preview builds (staging included), off on the live site
+// Email sign-up: on for every Vercel build except production (so on for staging), off on the live site
 // unless the variable is set there. See lib/subscribeFlag.ts.
-const subscribeEnabled = process.env.NEXT_PUBLIC_SUBSCRIBE_ENABLED || String(process.env.VERCEL_ENV === "preview");
+const subscribeEnabled = process.env.NEXT_PUBLIC_SUBSCRIBE_ENABLED || String(Boolean(process.env.VERCEL_ENV) && process.env.VERCEL_ENV !== "production");
 
 const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_SUBSCRIBE_ENABLED: subscribeEnabled },
