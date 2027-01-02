@@ -589,6 +589,8 @@ export interface GameRow {
   score: string;
   correct: boolean;
   loggedAt: string;
+  /** A published match report exists for this game. */
+  hasReport: boolean;
 }
 
 export interface GamePage {
@@ -649,7 +651,12 @@ export const getGameRecord = unstable_cache(
 
     const total = res?.total[0]?.n ?? 0;
     const raw = res?.rows ?? [];
-    const names = await teamNames(d, raw.flatMap((r) => [String(r.m.homeTeamId), String(r.m.awayTeamId)]));
+    const [names, reportDocs] = await Promise.all([
+      teamNames(d, raw.flatMap((r) => [String(r.m.homeTeamId), String(r.m.awayTeamId)])),
+      // One lookup for the page: which of these games have a published match report.
+      d.collection("match_reports").find({ _id: { $in: raw.map((r) => String(r.matchId)) as never[] }, status: "published" }, { projection: { _id: 1 } }).toArray(),
+    ]);
+    const withReport = new Set(reportDocs.map((x) => String(x._id)));
 
     const rows: GameRow[] = raw.map((r) => {
       const home = { id: String(r.m.homeTeamId), name: names.get(String(r.m.homeTeamId)) ?? String(r.m.homeTeamId) };
@@ -668,11 +675,12 @@ export const getGameRecord = unstable_cache(
         score: `${r.m.score?.home ?? 0}-${r.m.score?.away ?? 0}${pens}`,
         correct: !!r.modelCorrect,
         loggedAt: fmtDateTime(String(r.frozenAt)),
+        hasReport: withReport.has(String(r.matchId)),
       };
     });
 
     return { rows, total, page: q.page, pages: Math.ceil(total / GAMES_PER_PAGE), perPage: GAMES_PER_PAGE };
   },
-  ["track-record-games"],
+  ["track-record-games-v2"],
   { revalidate: 300, tags: [TRACK_RECORD_TAG] }
 );

@@ -3,12 +3,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import { trackShare } from "@/lib/gtag";
 
 /**
- * Newspaper-style share row for insight articles: X, LinkedIn, Facebook,
+ * Newspaper-style share row for insight articles and matches: X, LinkedIn, Facebook,
  * WhatsApp, email and copy-link, plus the device share sheet where the
  * browser supports it (mostly mobile). `url` must be absolute so the
  * shared link works off-site.
  */
-export default function ArticleShare({ url, title, slug }: { url: string; title: string; slug: string }) {
+export default function ArticleShare({ url, title, slug, kind = "article" }: { url: string; title: string; slug: string; kind?: "article" | "match" }) {
   const [copied, setCopied] = useState(false);
   const [canNativeShare, setCanNativeShare] = useState(false);
   useEffect(() => { setCanNativeShare(typeof navigator !== "undefined" && typeof navigator.share === "function"); }, []);
@@ -37,25 +37,25 @@ export default function ArticleShare({ url, title, slug }: { url: string; title:
       await navigator.clipboard.writeText(url);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-      trackShare({ method: "copy_link", slug });
+      trackShare({ method: "copy_link", slug, type: kind });
     } catch { /* clipboard blocked: nothing useful to fall back to */ }
   }
 
   async function nativeShare() {
     try {
       await navigator.share({ title, url });
-      trackShare({ method: "native", slug });
+      trackShare({ method: "native", slug, type: kind });
     } catch { /* user dismissed the share sheet */ }
   }
 
   const btn = "flex h-8 w-8 items-center justify-center rounded border border-line text-muted transition-colors hover:border-ink hover:text-ink";
 
   return (
-    <div className="flex flex-wrap items-center gap-2" aria-label="Share this article">
-      <span className="mr-1 font-data text-[10px] uppercase tracking-widest text-muted">Share</span>
+    <div className="flex flex-wrap items-center gap-2" aria-label={`Share this ${kind}`}>
+      <span className="mr-1 font-data text-[10px] uppercase tracking-widest text-muted">{kind === "match" ? "Share link" : "Share"}</span>
       {targets.map((s) => (
         <a key={s.method} href={s.href} target={s.method === "email" ? undefined : "_blank"} rel="noopener noreferrer"
-          aria-label={s.label} title={s.label} className={btn} onClick={() => trackShare({ method: s.method, slug })}>
+          aria-label={s.label} title={s.label} className={btn} onClick={() => trackShare({ method: s.method, slug, type: kind })}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">{s.icon}</svg>
         </a>
       ))}

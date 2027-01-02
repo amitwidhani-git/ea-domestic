@@ -428,9 +428,23 @@ export function MatchOddsTable({ phase, names, edgeiq, kickoff, now, result, val
     ? <span className="rounded-full bg-[var(--ea-signal)]/10 px-1.5 py-0.5 text-[10.5px] font-semibold text-accent-ink">{fmtPp(valueSignal.gap)}</span> : null });
   // Logo right beside the price; a column's prices reserve the same width (wider only when it has a
   // price of 10+), so logos and prices line up without a big gap.
-  const wideCol = (get: (o: Outcome) => PricedBook | null) => OUTCOMES.some((o) => (get(o)?.price ?? 0) >= 10);
-  const priceCell = (b: PricedBook | null, wide: boolean) =>
-    b ? <span className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap align-middle font-semibold tabular-nums"><BookmakerLogo cta={b.partner ? b.cta : null} name={b.name} /><span className={`inline-block text-right ${wide ? "min-w-[2.9em]" : "min-w-[2.3em]"}`}>{b.price.toFixed(2)}</span></span> : <span className="text-muted">–</span>;
+  // A column reserves the width of its longest displayed price, in digit widths (see ValueSignalCard).
+  const colReserve = (get: (o: Outcome) => PricedBook | null, extra: number[] = []) =>
+    `${Math.max(5, ...OUTCOMES.map((o) => get(o)?.price.toFixed(2).length ?? 0), ...extra.map((v) => v.toFixed(2).length)) - 0.4}ch`;
+  // Same button as the fixture cards (components/ValueSignalCard PriceCell): outlined, full column
+  // width, logo beside the price, green on the value pick's bookmaker price; a partner price is the
+  // tracked /go/ link, any other price is shown with no link.
+  const priceCell = (b: PricedBook | null, reserve: string, highlight = false, o?: Outcome) => {
+    if (!b) return <span className="font-data text-xs text-muted">-</span>;
+    const frame = `relative z-10 flex w-full items-center justify-end gap-0.5 whitespace-nowrap rounded-[8px] py-1 pl-1 pr-2 font-data text-[13px] font-semibold tabular-nums sm:gap-1.5 sm:pl-2 sm:pr-3 ${
+      highlight ? "bg-[var(--ea-signal)] text-accent-fg" : "border border-line text-ink"}`;
+    const inner = <><BookmakerLogo cta={b.partner ? b.cta : null} name={b.name} /><span className="inline-block text-right" style={{ minWidth: reserve }}>{b.price.toFixed(2)}</span></>;
+    return b.partner && b.cta ? (
+      <a href={`/go/${b.cta.affiliateId}`} rel="sponsored nofollow" target="_blank" onClick={(e) => { e.stopPropagation(); trackAffiliateClick({ bookmaker: b.cta!.affiliateId, matchId, league, odds: b.price, placement: "match_odds_table" }); }}
+        title={`${b.name} ${b.price.toFixed(2)}`} aria-label={`${o === "draw" ? "The draw" : o ? names[o] : ""} ${b.price.toFixed(2)} at ${b.name}`}
+        className={`${frame} transition-[filter] hover:brightness-105 ${highlight ? "" : "hover:border-muted"}`}>{inner}</a>
+    ) : <span className={`${frame} text-muted`} title={b.name}>{inner}</span>;
+  };
   // The affiliate's own live price (a bookmaker): its own column from sm up; on phones it takes the
   // Bookmaker cell when it matches or beats the best bookmaker price, so the row still fits.
   const feedSides = phase === "PRE" && feed ? sidesOf(feed.market) : null;
@@ -442,18 +456,19 @@ export function MatchOddsTable({ phase, names, edgeiq, kickoff, now, result, val
       <FeedPriceLink href={feedHref(feed, matchId, s.id, s.odds, "match-odds")} affiliate={feed.affiliate} odds={s.odds}
         outcomeLabel={o === "draw" ? "the draw" : names[o]} updatedAt={feed.market.updatedAt} matchId={matchId} league={league}
         className="relative z-10 inline-flex items-center justify-end gap-1.5 whitespace-nowrap rounded-[8px] bg-[var(--ea-signal)] py-1 pl-2 pr-3 text-[13px] font-semibold tabular-nums text-accent-fg transition-[filter] hover:brightness-105 active:brightness-95">
-        <FeedLogo affiliate={feed.affiliate} /><span className={`inline-block text-right ${s.odds >= 10 ? "min-w-[2.9em]" : "min-w-[2.3em]"}`}>{s.odds.toFixed(2)}</span>
+        <FeedLogo affiliate={feed.affiliate} /><span className="inline-block text-right" style={{ minWidth: colReserve(best, OUTCOMES.map((x) => feedSides?.[x]?.odds ?? 0).filter((v) => v > 0)) }}>{s.odds.toFixed(2)}</span>
       </FeedPriceLink>
     );
   };
   const bookCell = (o: Outcome) => {
     const b = best(o), s = feedSides?.[o];
     const feedWins = !!s && isBettable(s) && s.odds >= (b?.price ?? 0);
-    const wide = wideCol(best);
-    return feedWins ? <><span className="sm:hidden">{feedLink(o)}</span><span className="hidden sm:inline">{priceCell(b, wide)}</span></> : priceCell(b, wide);
+    const wide = colReserve(best, OUTCOMES.map((x) => feedSides?.[x]?.odds ?? 0).filter((v) => v > 0));
+    const hl = phase === "PRE" && valueSignal?.side === o;
+    return feedWins ? <><span className="sm:hidden">{feedLink(o)}</span><span className="hidden sm:block">{priceCell(b, wide, hl, o)}</span></> : priceCell(b, wide, hl, o);
   };
-  if (phase === "PRE" && OUTCOMES.some((o) => best(o))) cols.push({ key: "odds", label: "Bookmaker", phone: "max-sm:w-[84px]", tip: "Best price from a bookmaker (our partners first).", cell: bookCell });
-  if (phase === "PRE" && OUTCOMES.some((o) => exch(o))) cols.push({ key: "exch", label: "Exchange", phone: "max-sm:w-[90px]", gapBefore: true, tip: "Betting exchange: you bet against other punters, and commission is charged on winnings.", cell: (o) => priceCell(exch(o), wideCol(exch)) });
+  if (phase === "PRE" && OUTCOMES.some((o) => best(o))) cols.push({ key: "odds", label: "Bookmaker", width: "w-[108px] xl:w-[116px]", phone: "max-sm:w-[84px]", tip: "Best price from a bookmaker (our partners first).", cell: bookCell });
+  if (phase === "PRE" && OUTCOMES.some((o) => exch(o))) cols.push({ key: "exch", label: "Exchange", width: "w-[124px] xl:w-[132px]", phone: "max-sm:w-[92px]", gapBefore: true, tip: "Betting exchange: you bet against other punters, and commission is charged on winnings.", cell: (o) => priceCell(exch(o), colReserve(exch), false, o) });
   if (phase === "PRE" && feed) cols.push({ key: "feed", label: FEED_BOOK_NAME[feed.affiliate], width: "w-[86px]", phoneHide: true, cell: feedLink });
   if (phase === "POST" && result) cols.push({ key: "res", label: "Result", phone: "max-sm:w-[46px]", cell: (o) => (result === o ? <span aria-label="Result">✓</span> : null) });
 
@@ -473,7 +488,7 @@ export function MatchOddsTable({ phase, names, edgeiq, kickoff, now, result, val
             <tr>
               <th className={`${compact ? "w-[30%]" : "w-[32%]"} pb-2 text-left max-sm:w-auto`}><span className="sr-only">Outcome</span></th>
               {cols.map((c) => (
-                <th key={c.key} title={c.tip} className={`${c.width ?? ""} ${c.phone ?? ""} ${c.phoneHide ? "max-sm:hidden" : ""} ${c.gapBefore ? "pl-3 sm:pl-6" : ""} whitespace-nowrap pb-2 text-right font-body text-[11px] font-medium text-[var(--ea-muted)]`}>
+                <th key={c.key} title={c.tip} className={`${c.width ?? ""} ${c.phone ?? ""} ${c.phoneHide ? "max-sm:hidden" : ""} ${c.gapBefore ? "pl-3 sm:pl-4" : ""} whitespace-nowrap pb-2 text-right font-body text-[11px] font-medium text-[var(--ea-muted)]`}>
                   {c.short ? <><span className="sm:hidden">{c.short}</span><span className="hidden sm:inline">{c.label}</span></> : c.label || <span className="sr-only">{c.key === "pick" ? "EdgeIQ pick" : ""}</span>}
                 </th>
               ))}
@@ -496,53 +511,13 @@ export function MatchOddsTable({ phase, names, edgeiq, kickoff, now, result, val
                     </span>
                   )}
                 </td>
-                {cols.map((c) => <td key={c.key} className={`py-2.5 pr-2 text-right align-middle max-sm:pr-1 ${c.phoneHide ? "max-sm:hidden" : ""} ${c.gapBefore ? "pl-3 sm:pl-6" : ""}`}>{c.cell(o)}</td>)}
+                {cols.map((c) => <td key={c.key} className={`py-2.5 pr-2 text-right align-middle max-sm:pr-1 ${c.phoneHide ? "max-sm:hidden" : ""} ${c.gapBefore ? "pl-3 sm:pl-4" : ""}`}>{c.cell(o)}</td>)}
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      {/* Beside the chart: live, the best partner price per outcome merged into its tracked button
-          (partner prices only, as on the homepage live cards); at full time the best closing price
-          per outcome (archive, no links). Every tile keeps the same height. */}
-      {compact && (phase === "LIVE" || phase === "POST") && OUTCOMES.some((o) => bestPrice(rows ?? [], o).best) && (() => {
-        const at = OUTCOMES.map((o) => bestPrice(rows ?? [], o).at).filter(Boolean).sort().pop() ?? null;
-        return (
-          <div className="mt-4 border-t border-line pt-3">
-            <p className="mb-2 flex flex-wrap items-baseline gap-x-2 font-body text-xs font-medium text-[var(--ea-muted)]">
-              {phase === "LIVE" ? "Best partner odds" : "Closing odds"}
-              {at && <span className="font-normal normal-case tracking-normal">Odds at {ukTime(at, true)}</span>}
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              {OUTCOMES.map((o) => {
-                const { best, list } = bestPrice(rows ?? [], o);
-                const b = phase === "LIVE" ? list.find((x) => x.partner && x.cta) : best;
-                const label = <span className="mb-1 block truncate font-body text-xs font-medium text-muted">{o === "draw" ? "Draw" : names[o]}</span>;
-                if (phase === "LIVE" && b) return (
-                  <div key={o} className="min-w-0">
-                    {label}
-                    <a href={`/go/${b.cta!.affiliateId}`} rel="sponsored nofollow" target="_blank"
-                      onClick={() => trackAffiliateClick({ bookmaker: b.cta!.affiliateId, matchId, league, odds: b.price, position: 1 })}
-                      aria-label={`Go to ${b.name}: ${b.price.toFixed(2)} on ${o === "draw" ? "the draw" : names[o]}`} title={`Go to ${b.name}`}
-                      className="flex h-9 items-center justify-center gap-2 rounded-[8px] bg-[var(--ea-signal)] px-2 font-data text-[14px] font-semibold text-accent-fg transition-[filter] hover:brightness-105 active:brightness-95">
-                      <BookmakerLogo cta={b.cta} name={b.name} />{b.price.toFixed(2)}
-                    </a>
-                  </div>
-                );
-                return (
-                  <div key={o} className="min-w-0">
-                    {label}
-                    <div className="flex h-9 items-center justify-center gap-2 font-data text-[14px] font-semibold" title={b?.name}>
-                      {b ? <><BookmakerLogo cta={b.partner ? b.cta : null} name={b.name} />{b.price.toFixed(2)}</> : <span className="text-muted">–</span>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {phase !== "LIVE" && <p className="mt-2 font-data text-[10px] text-[var(--ea-muted)]">Archived, not available to bet.</p>}
-          </div>
-        );
-      })()}
+      {/* The per-outcome price tiles that sat here repeated the Best odds panel just below, so they're gone. */}
       <div className={`mt-2.5 space-y-0.5 font-data text-[10px] text-[var(--ea-muted)] ${compact ? "mt-auto pt-3" : ""}`}>
         {edgeiq && <p>EdgeIQ = Edge Analysts&apos; frozen pre-match model.</p>}
         {phase === "PRE" && feed && (
@@ -600,11 +575,13 @@ export function BestOddsPanel({ names, phase, rows, matchId, league, feed = null
   league: string;
 }) {
   const [expanded, setExpanded] = useState(false);
-  // Bookmakers first (partners first, then price), exchanges after them, so the one green "Go to"
-  // button is always the best bookmaker partner; exchange rows carry an "Exchange" tag.
+  // Bookmakers first (partners first, then price), so the one green "Go to" button is always the best
+  // bookmaker partner. The best exchange price takes the last visible row, so it's always on show;
+  // further exchange rows follow the bookmakers. Exchange rows carry an "Exchange" tag.
   const lists = OUTCOMES.map((o) => {
     const bp = bestPrice(rows ?? [], o);
-    const list = [...bp.list.filter((b) => !isExchange(b.bookmaker)), ...bp.list.filter((b) => isExchange(b.bookmaker))];
+    const books = bp.list.filter((b) => !isExchange(b.bookmaker)), exch = bp.list.filter((b) => isExchange(b.bookmaker));
+    const list = [...books.slice(0, VISIBLE_ROWS - 1), ...exch.slice(0, 1), ...books.slice(VISIBLE_ROWS - 1), ...exch.slice(1)];
     return { o, ...bp, best: list[0] ?? null, list };
   });
   const at = lists.reduce<string | null>((a, l) => (l.at && (!a || l.at > a) ? l.at : a), null);
@@ -707,5 +684,61 @@ export function BestOddsPanel({ names, phase, rows, matchId, league, feed = null
         </button>
       )}
     </Shell>
+  );
+}
+
+
+/**
+ * Live matches: the last bookmaker and exchange prices before kick-off, in the Match odds table's
+ * Bookmaker / Exchange layout. Bookmaker prices aren't collected in-play, so this is labelled as the
+ * kick-off record; each price still links through (tracked) for the current in-play price.
+ */
+export function KickoffPrices({ names, rows, matchId, league }: { names: Record<Outcome, string>; rows: PriceRow[] | null; matchId: string; league: string }) {
+  if (!rows || rows.length === 0) return null;
+  const at = rows.reduce<string | null>((a, r) => (r.fetchedAt && (!a || r.fetchedAt > a) ? r.fetchedAt : a), null);
+  const split = OUTCOMES.map((o) => ({ o, ...splitBestPrice(rows, o) }));
+  const hasEx = split.some((x) => x.exchange.best);
+  if (!split.some((x) => x.bookmaker.best)) return null;
+  const reserve = `${Math.max(5, ...split.flatMap((x) => [x.bookmaker.best?.price.toFixed(2).length ?? 0, x.exchange.best?.price.toFixed(2).length ?? 0])) - 0.4}ch`;
+  const cell = (b: PricedBook | null, o: Outcome, kind: string) => {
+    if (!b) return <span className="font-data text-xs text-muted">-</span>;
+    const inner = <><BookmakerLogo cta={b.partner ? b.cta : null} name={b.name} /><span className="inline-block text-right" style={{ minWidth: reserve }}>{b.price.toFixed(2)}</span></>;
+    const frame = "flex w-full items-center justify-end gap-0.5 whitespace-nowrap rounded-[8px] border border-line py-1 pl-1 pr-2 font-data text-[13px] font-semibold tabular-nums text-ink sm:gap-1.5 sm:pl-2 sm:pr-3";
+    return b.partner && b.cta ? (
+      <a href={`/go/${b.cta.affiliateId}`} rel="sponsored nofollow" target="_blank" title={`${b.name}: latest prices`}
+        onClick={() => trackAffiliateClick({ bookmaker: b.cta!.affiliateId, matchId, league, odds: b.price, placement: `kickoff_prices_${kind}` })}
+        aria-label={`${o === "draw" ? "The draw" : names[o]}: ${b.price.toFixed(2)} at kick-off with ${b.name}, opens ${b.name} for the latest price`}
+        className={`${frame} transition-colors hover:border-muted`}>{inner}</a>
+    ) : <span className={`${frame} text-muted`} title={b.name}>{inner}</span>;
+  };
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3">
+        <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">Prices at kick-off</h2>
+        {at && <span className="font-data text-xs text-[var(--ea-muted)]">Last updated {ukTime(at)}</span>}
+      </div>
+      <table className="w-full table-fixed border-collapse font-data text-[14px] tabular-nums">
+        <thead>
+          <tr>
+            <th className="pb-2 text-left"><span className="sr-only">Outcome</span></th>
+            <th className="w-[92px] whitespace-nowrap pb-2 text-right font-body text-[11px] font-medium text-[var(--ea-muted)] sm:w-[116px]">Bookmaker</th>
+            {hasEx && <th className="w-[104px] whitespace-nowrap pb-2 pl-3 text-right font-body text-[11px] font-medium text-[var(--ea-muted)] sm:w-[132px] sm:pl-4">Exchange</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {split.map(({ o, bookmaker, exchange }) => (
+            <tr key={o} className="border-t border-line/60">
+              <td className="py-2.5 pl-2 pr-2 font-body text-[14px] font-semibold">
+                <span className="sm:hidden">{o === "draw" ? "Draw" : shortCode(names[o])}</span>
+                <span className="hidden sm:inline">{o === "draw" ? "Draw" : names[o]}</span>
+              </td>
+              <td className="py-2.5 pr-2 align-middle max-sm:pr-1">{cell(bookmaker.best, o, "bookmaker")}</td>
+              {hasEx && <td className="py-2.5 pl-3 pr-2 align-middle max-sm:pr-1 sm:pl-4">{cell(exchange.best, o, "exchange")}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 font-body text-xs text-[var(--ea-muted)]">Prices move fast in-play: tap through for the latest.</p>
+    </div>
   );
 }

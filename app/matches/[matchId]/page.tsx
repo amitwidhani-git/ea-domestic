@@ -11,12 +11,15 @@ import type { EvSignal } from "@/lib/types";
 import type { RelatedFixtures } from "@/components/MatchExtras";
 import BackLink from "@/components/BackLink";
 import TopPromoCarousel from "@/components/TopPromoCarousel";
+import SubscribeCard from "@/components/SubscribeCard";
 import FooterPromoCarousel from "@/components/FooterPromoCarousel";
 import { affiliateLiveOddsEnabled } from "@/lib/flags";
 import { getKickoffPrices, getMatchMarkets, getPredictionLambdas } from "@/lib/affiliateOdds";
 import type { MatchAffiliateData } from "@/lib/affiliateMatch";
 import { buildNextMatches, getPublishedPreview, getPublishedReport } from "@/lib/matchReports/data";
 import { reportMetadata } from "@/lib/matchReports/seo";
+import { getStatsPack } from "@/lib/statsPack";
+import { matchCardMeta } from "@/lib/matchCard";
 import type { StoredReport } from "@/lib/matchReports/types";
 
 /** Affiliate-feed prices for the match page (FEATURE_AFFILIATE_LIVE_ODDS); undefined when off or not linked. */
@@ -54,12 +57,13 @@ export async function generateMetadata({ params }: { params: Promise<{ matchId: 
   const description = fav
     ? `EdgeIQ gives ${fav[0]} ${pct(fav[1])}% to win. Probabilities, form and value vs the odds, logged before kick-off.`
     : `${home} vs ${away} prediction from EdgeIQ: probabilities, form and value vs the odds, logged before kick-off.`;
+  const images = [matchCardMeta(d)];
   const base: Metadata = {
     title,
     description,
     alternates: { canonical: `https://www.edgeanalysts.com/matches/${d.fixture.matchId}` },
-    openGraph: { title: `${title} | Edge Analysts`, description },
-    twitter: { card: "summary_large_image", title: `${title} | Edge Analysts`, description },
+    openGraph: { title: `${title} | Edge Analysts`, description, images },
+    twitter: { card: "summary_large_image", title: `${title} | Edge Analysts`, description, images },
   };
   // reportMetadata() expects StoredReport's real Date fields; getPublishedReport() converts
   // them to ISO strings for client-component safety, so they're reconstructed for this
@@ -69,7 +73,7 @@ export async function generateMetadata({ params }: { params: Promise<{ matchId: 
     // fields the client-safe projection drops (reasons/angle/factsHash) are never touched.
     const forMeta = { ...report, datePublished: report.datePublished ? new Date(report.datePublished) : null, dateModified: new Date(report.dateModified) } as unknown as StoredReport;
     const repMeta = reportMetadata(forMeta);
-    if (repMeta) return { ...base, ...repMeta };
+    if (repMeta) return { ...base, ...repMeta, openGraph: { ...repMeta.openGraph, images } };
   }
   if (preview?.report?.metaDescription) {
     const d2 = preview.report.metaDescription;
@@ -87,6 +91,16 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
   if (!detail) notFound();
 
   const isLive = detail.fixture.status === "LIVE";
+
+  // Not awaited: the stats pack streams in, so it never holds up the rest of the page.
+  const { league, season, kickoffUtc, status } = detail.fixture;
+  const statsPack = status !== "FINISHED" && league && season && kickoffUtc
+    ? getStatsPack({
+        matchId: detail.fixture.matchId, league, season, kickoffUtc,
+        home: { id: detail.homeTeam.id, apiFootballId: detail.homeTeam.apiFootballId },
+        away: { id: detail.awayTeam.id, apiFootballId: detail.awayTeam.apiFootballId },
+      })
+    : null;
 
   // Related fixtures from the existing upcoming-fixtures loader: same league next kick-offs and each team's next match.
   const upcoming = (await getFixtures()).map((f) => f.fixture).filter((f) => f.match_id !== matchId);
@@ -136,8 +150,9 @@ export default async function MatchPage({ params }: { params: Promise<{ matchId:
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventSchema).replace(/</g, "\\u003c") }} />
       <MatchLiveUpdater
         matchId={matchId} initialData={detail} isLive={isLive} related={related} affiliate={affiliate}
-        report={report} preview={preview} reportUrl={reportUrl} next={next} relatedSignals={relatedSignals}
+        report={report} preview={preview} reportUrl={reportUrl} next={next} relatedSignals={relatedSignals} statsPack={statsPack}
       />
+      <SubscribeCard source="match" />
       <FooterPromoCarousel />
     </div>
   );

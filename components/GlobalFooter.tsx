@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SUBSCRIBE_ENABLED } from "@/lib/subscribeFlag";
 
 const PLATFORM_LINKS = [
   ["Home", "/"],
@@ -116,6 +117,7 @@ export default function GlobalFooter() {
             GamCare.org.uk
           </a>
           <Link href="/cookies" className="gf-link">Cookie Policy</Link>
+          {SUBSCRIBE_ENABLED && <Link href="/privacy" className="gf-link">Privacy Policy</Link>}
         </nav>
       </div>
 

@@ -15,9 +15,7 @@ const url = (path: string) => `${BASE}${encodeURI(path)}`;
 const STATIC_PAGES: { path: string; changeFrequency: "hourly" | "daily" | "weekly" | "monthly"; priority: number }[] = [
   { path: "/", changeFrequency: "hourly", priority: 1 },
   { path: "/insights", changeFrequency: "hourly", priority: 0.9 },
-  { path: "/schedule", changeFrequency: "hourly", priority: 0.8 },
   { path: "/track-record", changeFrequency: "daily", priority: 0.8 },
-  { path: "/results", changeFrequency: "daily", priority: 0.6 },
   { path: "/teams", changeFrequency: "weekly", priority: 0.6 },
   { path: "/about", changeFrequency: "monthly", priority: 0.4 },
   { path: "/faqs", changeFrequency: "monthly", priority: 0.4 },

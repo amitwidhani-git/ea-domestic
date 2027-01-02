@@ -9,6 +9,7 @@
  */
 import { NextResponse } from "next/server";
 import { MongoClient, type Db } from "mongodb";
+import { getFullTime, needsFullTime } from "@/lib/fullTime";
 import { getLiveOverlayFor, getLiveFixtureEvents, getLiveFixtureStats } from "@/lib/liveScores";
 
 export const dynamic = "force-dynamic";
@@ -45,13 +46,20 @@ export async function GET(_req: Request, { params }: { params: Promise<{ matchId
     const apiFixtureId = (match?.sourceRefs?.apiFootballFixtureId as number | undefined) ?? null;
     const liveOverlay = await getLiveOverlayFor(apiFixtureId);
 
+    const homeTeam = match?.homeTeamId
+      ? await db.collection("teams").findOne({ _id: match.homeTeamId })
+      : null;
+    const homeApiFootballId = (homeTeam?.aliases?.apiFootball as number | undefined) ?? null;
+
+    // Just finished: hand the open page its full-time state, ratings included, instead of leaving it on "live".
+    const fullTime = !liveOverlay && match && needsFullTime(match, stats) ? await getFullTime(apiFixtureId, homeApiFootballId) : null;
+    if (fullTime) {
+      return NextResponse.json({ status: "FINISHED", ...fullTime, updatedAt: new Date().toISOString() });
+    }
+
     if (!liveOverlay && (!stats || !stats.isLive)) return noContent();
 
     if (liveOverlay) {
-      const homeTeam = match?.homeTeamId
-        ? await db.collection("teams").findOne({ _id: match.homeTeamId })
-        : null;
-      const homeApiFootballId = (homeTeam?.aliases?.apiFootball as number | undefined) ?? null;
       const [events, liveStats] = await Promise.all([
         apiFixtureId != null ? getLiveFixtureEvents(apiFixtureId) : Promise.resolve([]),
         apiFixtureId != null ? getLiveFixtureStats(apiFixtureId, homeApiFootballId) : Promise.resolve(null),

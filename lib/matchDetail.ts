@@ -7,7 +7,8 @@
 import { MongoClient, type Db } from "mongodb";
 import { cache } from "react";
 import { normalizeMeeting, computeH2H } from "./h2h";
-import { deriveInjurySeverity } from "./injuries";
+import { getFullTime, needsFullTime } from "./fullTime";
+import { teamAbsences, type Absence, type FixtureAbsences } from "./injuries";
 import { mapMatchEvent, type MatchEvent, type RawMatchEvent } from "./matchEvents";
 import { getLiveOverlayFor, getLiveFixtureEvents, getLiveFixtureStats } from "./liveScores";
 
@@ -105,10 +106,6 @@ export interface H2HMeeting {
   competition: string | null;
 }
 
-export interface MatchInjury {
-  playerName: string | null; position: string | null; injuryType: string | null;
-  severity: string | null; reason: string | null; updatedAt: string | null;
-}
 export interface MatchNews { title: string | null; url: string | null; published_at: string | null; source: string | null; summary: string | null }
 
 export interface MatchDetail {
@@ -136,8 +133,9 @@ export interface MatchDetail {
   events: MatchEvent[];
   lineups: { home: LineupTeam; away: LineupTeam } | null;
   playerStats: Doc[];
-  homeInjuries: MatchInjury[];
-  awayInjuries: MatchInjury[];
+  /** Players reported out of this match; null when there is no list for it. */
+  homeInjuries: Absence[] | null;
+  awayInjuries: Absence[] | null;
   homeNews: MatchNews[];
   awayNews: MatchNews[];
   headToHead: { meetings: H2HMeeting[]; homeWins: number; draws: number; awayWins: number } | null;
@@ -227,10 +225,6 @@ const mapEvSignal = (s: Doc): MatchEvSignal => ({
   settled_result: s.settledResult ?? null,
   created_at: toIso(s.createdAt),
 });
-const mapInjury = (i: Doc): MatchInjury => ({
-  playerName: i.playerName ?? null, position: i.position ?? null, injuryType: i.injuryType ?? null,
-  severity: deriveInjurySeverity(i), reason: i.reason ?? null, updatedAt: toIso(i.updatedAt),
-});
 const mapNews = (a: Doc): MatchNews => ({
   title: a.title ?? null, url: a.url ?? null, published_at: toIso(a.publishedAt), source: a.source ?? null, summary: a.summary ?? null,
 });
@@ -252,13 +246,12 @@ async function loadMatchDetail(matchId: string): Promise<MatchDetail | null> {
 
   const beforeDate = String(match.kickoffUtc ?? new Date().toISOString());
 
-  const [prediction, evSignals, matchStats, homeInjuries, awayInjuries, homeNews, awayNews, h2h, homeFormRaw, awayFormRaw, modelRun, homeSquadRaw, awaySquadRaw, liveOverlay] =
+  const [prediction, evSignals, matchStats, absences, homeNews, awayNews, h2h, homeFormRaw, awayFormRaw, modelRun, homeSquadRaw, awaySquadRaw, liveOverlay] =
     await Promise.all([
       d.collection("predictions").findOne({ matchId }),
       d.collection("ev_signals").find({ matchId }).toArray(),
       d.collection("match_stats").findOne({ matchId }),
-      d.collection("injuries").find({ teamId: homeId }).toArray(),
-      d.collection("injuries").find({ teamId: awayId }).toArray(),
+      apiId == null ? null : d.collection<FixtureAbsences>("fixture_absences").findOne({ _id: apiId }),
       d.collection("club_news").find({ teamId: homeId }).sort({ publishedAt: -1 }).limit(3).toArray(),
       d.collection("club_news").find({ teamId: awayId }).sort({ publishedAt: -1 }).limit(3).toArray(),
       d.collection("head2head").findOne({ homeTeamId: homeId, awayTeamId: awayId }),
@@ -304,6 +297,8 @@ async function loadMatchDetail(matchId: string): Promise<MatchDetail | null> {
   // Promise.all — only fetched once we already know the match is live.
   const liveStats = liveOverlay ? await getLiveFixtureStats(apiId as number, homeTeam.apiFootballId) : null;
 
+  const fullTime = !liveOverlay && needsFullTime(match, matchStats) ? await getFullTime(apiId, homeTeam.apiFootballId) : null;
+
   // Normalise meetings to the UI shape and recompute the win split from the
   // actual results, attributed to this fixture's two teams (the stored counts
   // dropped a side's away wins).
@@ -320,12 +315,12 @@ async function loadMatchDetail(matchId: string): Promise<MatchDetail | null> {
       league: match.league ?? null,
       season: match.season ?? null,
       kickoffUtc: match.kickoffUtc ?? null,
-      status: liveOverlay ? "LIVE" : (matchStats?.status ?? match.status ?? null),
-      afStatus: liveOverlay ? liveOverlay.status : (matchStats?.afStatus ?? null),
+      status: liveOverlay ? "LIVE" : fullTime ? "FINISHED" : (matchStats?.status ?? match.status ?? null),
+      afStatus: liveOverlay ? liveOverlay.status : (fullTime?.afStatus ?? matchStats?.afStatus ?? null),
       elapsed: liveOverlay ? liveOverlay.elapsed : (matchStats?.elapsed ?? null),
       extra: liveOverlay ? liveOverlay.extra : (matchStats?.extra ?? null),
-      score: liveOverlay ? { home: liveOverlay.homeScore ?? 0, away: liveOverlay.awayScore ?? 0 } : (match.score ?? null),
-      penaltyScore: match.penaltyScore ?? null,
+      score: liveOverlay ? { home: liveOverlay.homeScore ?? 0, away: liveOverlay.awayScore ?? 0 } : (fullTime?.score ?? match.score ?? null),
+      penaltyScore: fullTime?.penaltyScore ?? match.penaltyScore ?? null,
       venue: match.venue ?? null,
       referee: matchStats?.referee ?? match.referee ?? null,
       apiFootballFixtureId: apiId,
@@ -344,12 +339,12 @@ async function loadMatchDetail(matchId: string): Promise<MatchDetail | null> {
         }
       : null,
     evSignals: evSignals.map(mapEvSignal),
-    stats: liveStats ?? matchStats?.stats ?? null,
-    events: (liveOverlay ? liveEvents : ((matchStats?.events ?? []) as RawMatchEvent[])).map((e) => mapMatchEvent(e, homeTeam.apiFootballId)),
-    lineups: matchStats?.lineups ?? null,
-    playerStats: matchStats?.playerStats ?? [],
-    homeInjuries: homeInjuries.map(mapInjury),
-    awayInjuries: awayInjuries.map(mapInjury),
+    stats: liveStats ?? fullTime?.stats ?? matchStats?.stats ?? null,
+    events: (liveOverlay ? liveEvents : ((fullTime?.events.length ? fullTime.events : matchStats?.events ?? []) as RawMatchEvent[])).map((e) => mapMatchEvent(e, homeTeam.apiFootballId)),
+    lineups: fullTime?.lineups ?? matchStats?.lineups ?? null,
+    playerStats: matchStats?.playerStats?.length ? matchStats.playerStats : (fullTime?.playerStats ?? []),
+    homeInjuries: teamAbsences(absences, homeTeam.apiFootballId),
+    awayInjuries: teamAbsences(absences, awayTeam.apiFootballId),
     homeNews: homeNews.map(mapNews),
     awayNews: awayNews.map(mapNews),
     headToHead,

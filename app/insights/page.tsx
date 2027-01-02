@@ -1,11 +1,22 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import TopPromoCarousel from "@/components/TopPromoCarousel";
 import FooterPromoCarousel from "@/components/FooterPromoCarousel";
+import SubscribeCard from "@/components/SubscribeCard";
 import InsightsFixtures from "@/components/InsightsFixtures";
 import SettledSignalsSection from "@/components/SettledSignalsSection";
 import { getArticles, getEvSignals, getKickedOffTodayCount, getOddsFeed, getSettledEvSignals } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
+
+// The matchday hub: one stable page whose fixtures change, so it needs its own title and description
+// rather than the site default it used to share with the homepage.
+export const metadata: Metadata = {
+  title: "Football Predictions Today & This Week: Odds & Value",
+  description: "Today's and this week's football fixtures with EdgeIQ probabilities, the best bookmaker and exchange odds, and value signals, all logged before kick-off.",
+  alternates: { canonical: "https://www.edgeanalysts.com/insights" },
+  openGraph: { title: "Football Predictions Today & This Week: Odds & Value | Edge Analysts", description: "Today's and this week's football fixtures with EdgeIQ probabilities, the best bookmaker and exchange odds, and value signals, all logged before kick-off." },
+};
 
 export default async function InsightsPage() {
   const [signals, feed, kickedOffToday, settled, articles] = await Promise.all([
@@ -41,6 +52,9 @@ export default async function InsightsPage() {
         )}
       </section>
       <FooterPromoCarousel />
+
+      {/* Email sign-up: moved here from the retired Schedule page, which now redirects to Insights. */}
+      <SubscribeCard source="insights" />
     </div>
   );
 }

@@ -4,10 +4,12 @@ import Link from "next/link";
 import ClubCrest from "@/components/ClubCrest";
 import FrozenStamp from "@/components/FrozenStamp";
 import { FormRow } from "@/components/MatchSquadTab";
+import PlayerRatings from "@/components/match/PlayerRatings";
+import { teamRatings } from "@/lib/playerRatings";
 import { KeyStatsInline, RedCards, redCardCount } from "@/components/KeyStatsStrip";
 import MatchFeed from "@/components/MatchFeed";
 import { LiveCard, useLiveMatches } from "@/components/LiveMatchesBar";
-import { BestOddsPanel, MarketChart, MatchOddsTable, useOddsSnapshots, type Phase as MarketPhase } from "@/components/MatchMarket";
+import { BestOddsPanel, KickoffPrices, MarketChart, MatchOddsTable, useOddsSnapshots, type Phase as MarketPhase } from "@/components/MatchMarket";
 import LineupsModule from "@/components/LineupsModule";
 import { MatchFaq, RelatedFixturesPanel, type RelatedFixtures } from "@/components/MatchExtras";
 import { marketFromBest, type Outcome } from "@/lib/bestPrice";
@@ -15,7 +17,8 @@ import { MIN_EV, deVig, shortCode } from "@/lib/marketDisplay";
 import { trackSectionJump, trackSectionView } from "@/lib/gtag";
 import { LEAGUES, leagueHubPathFor } from "@/lib/leagues";
 import type { LiveMatch } from "@/lib/liveFixtures";
-import type { MatchDetail, MatchEvent, MatchInjury, MatchNews, LineupPlayer, LineupTeam } from "@/lib/matchDetail";
+import type { MatchDetail, MatchEvent, MatchNews, LineupPlayer, LineupTeam } from "@/lib/matchDetail";
+import type { Absence, InjurySeverity } from "@/lib/injuries";
 import { mapMatchEvent, formatMinute, eventIcon, type RawMatchEvent } from "@/lib/matchEvents";
 import MoreMarkets from "@/components/MoreMarkets";
 import ValueSignalCard, { FeedHeader } from "@/components/ValueSignalCard";
@@ -29,6 +32,10 @@ import MatchReport from "@/components/match/MatchReport";
 import MatchPreview from "@/components/match/MatchPreview";
 import { GoalsChart } from "@/components/match/PreviewCharts";
 import InlinePickPrice from "@/components/match/InlinePickPrice";
+import ShareMatchCard from "@/components/match/ShareMatchCard";
+import StatsPack from "@/components/match/StatsPack";
+import { matchCardMeta, matchCardPath } from "@/lib/matchCard";
+import type { StatsPack as StatsPackData } from "@/lib/statsPackCore";
 import { planSections } from "@/lib/matchReports/sectionTopics";
 
 const FEED_MARKET_TIP = "The bookmaker's own probability with its margin removed";
@@ -46,9 +53,9 @@ const OFF_LABEL: Record<string, string> = { PST: "Postponed", CANC: "Cancelled",
 const LIVE_FEED_POLL_MS = 30_000;
 
 // One scrolling page with a sticky jump bar replaces the tabs (spec v3 4.4).
-type SectionKey = "odds" | "events" | "lineups" | "h2h" | "stats" | "preview" | "faq";
+type SectionKey = "odds" | "pack" | "events" | "lineups" | "h2h" | "stats" | "players" | "preview" | "faq";
 const SECTION_LABEL: Record<SectionKey, string> = {
-  odds: "Odds", events: "Events", lineups: "Lineups", h2h: "Head to head", stats: "Stats", preview: "Before the match", faq: "FAQ",
+  odds: "Odds", pack: "Stats", events: "Events", lineups: "Lineups", h2h: "Head to head", stats: "Stats", players: "Player ratings", preview: "Before the match", faq: "FAQ",
 };
 /** Site header height (60px + 1px border); the sticky bar sits directly under it. */
 const STICKY_TOP = 61;
@@ -136,13 +143,10 @@ type TeamColors = { home: string; away: string };
 /** The market chart's colours (home blue, away orange), used by every chart on the page. */
 const TEAM_COLORS: TeamColors = { home: "var(--info)", away: "var(--warn)" };
 
-const SEVERITY_BADGE: Record<string, { label: string; className: string }> = {
+const SEVERITY_BADGE: Record<InjurySeverity, { label: string; className: string }> = {
   suspension: { label: "SUSP", className: "border-loss text-loss" },
   high: { label: "OUT", className: "border-warn/60 text-warn" },
   medium: { label: "DOUBT", className: "border-caution/60 text-caution" },
-  low: { label: "50/50", className: "border-muted text-muted" },
-  international: { label: "INTL", className: "border-info/60 text-info" },
-  unknown: { label: "?", className: "border-muted text-muted" },
 };
 
 const STAT_LABELS: { key: string; label: string }[] = [
@@ -198,7 +202,7 @@ function num(v: number | string | null | undefined): number {
   return 0;
 }
 export default function MatchLiveUpdater({
-  matchId, initialData, related: relatedFixtures, affiliate, report, preview, reportUrl, next, relatedSignals,
+  matchId, initialData, related: relatedFixtures, affiliate, report, preview, reportUrl, next, relatedSignals, statsPack,
 }: {
   matchId: string;
   initialData: MatchDetail;
@@ -213,6 +217,8 @@ export default function MatchLiveUpdater({
   next?: { home?: NextMatch; away?: NextMatch };
   /** Report pilot: homepage fixture cards for the teams' next matches and more of this league. */
   relatedSignals?: { next: EvSignal[]; more: EvSignal[] };
+  /** Streamed in after the page; null once the match is over. */
+  statsPack: Promise<StatsPackData | null> | null;
 }) {
   const [data, setData] = useState<MatchDetail>(initialData);
   const status = data.fixture.status ?? "";
@@ -260,6 +266,7 @@ export default function MatchLiveUpdater({
               elapsed: live.elapsed ?? prev.fixture.elapsed,
               extra: live.extra ?? prev.fixture.extra,
               score: live.score ?? prev.fixture.score,
+              penaltyScore: live.penaltyScore ?? prev.fixture.penaltyScore,
             },
             // /live forwards match_stats.events in its raw (pipeline) shape —
             // same mapping the initial SSR load goes through, so a live goal's
@@ -268,6 +275,8 @@ export default function MatchLiveUpdater({
               ? (live.events as RawMatchEvent[]).map((e) => mapMatchEvent(e, initialData.homeTeam.apiFootballId))
               : prev.events,
             stats: live.stats ?? prev.stats,
+            lineups: live.lineups ?? prev.lineups,
+            playerStats: live.playerStats ?? prev.playerStats,
           }));
           setLastUpdated(new Date());
         })
@@ -374,25 +383,42 @@ export default function MatchLiveUpdater({
   // ── sections, placed as in the spec v3 4.2 diagram ──
   const h2h = data.headToHead;
   const hasH2H = !!h2h && (h2h.meetings.length > 0 || h2h.homeWins + h2h.draws + h2h.awayWins > 0);
+  // Player ratings: straight from API-Football once the match ends, then saved by the next morning's job.
+  const homeRatings = phase === "POST" ? teamRatings(data.playerStats, homeTeam.apiFootballId) : [];
+  const awayRatings = phase === "POST" ? teamRatings(data.playerStats, awayTeam.apiFootballId) : [];
+  const hasRatings = [homeRatings, awayRatings].every((t) => t.some((p) => p.rating != null));
   // Left column: match feed + lineups (pre-match: lineups if published, else head to head).
   const leftKeys = (phase === "PRE"
-    ? ([data.lineups ? "lineups" : null, hasH2H ? "h2h" : null] as (SectionKey | null)[])
+    ? ([statsPack ? "pack" : null, data.lineups ? "lineups" : null, hasH2H ? "h2h" : null] as (SectionKey | null)[])
     // Events: always while live (the feed fills in); at full time only when event data exists.
     : ([phase === "LIVE" || feedEvents.length > 0 ? "events" : null, data.lineups ? "lineups" : null] as (SectionKey | null)[])).filter((k): k is SectionKey => k !== null);
   // Below, left two thirds: stats, preview (pre-match: preview first), FAQ. Right third: related fixtures.
   // Report pilot: the pre-match material ("Before the match") goes to the very end, after the FAQ.
-  const belowKeys = (phase === "PRE" ? (["preview", "stats", "faq"] as SectionKey[]) : reportPilot ? (["stats", "faq", "preview"] as SectionKey[]) : (["stats", "preview", "faq"] as SectionKey[]))
-    .filter((k) => k !== "stats" || !!data.stats);
+  const belowKeys = (phase === "PRE" ? (["preview", "stats", "faq"] as SectionKey[]) : reportPilot ? (["stats", "players", "faq", "preview"] as SectionKey[]) : (["stats", "players", "pack", "preview", "faq"] as SectionKey[]))
+    .filter((k) => (k !== "stats" || !!data.stats) && (k !== "players" || hasRatings) && (k !== "pack" || (!!statsPack && phase === "LIVE")));
   const order: SectionKey[] = ["odds", ...leftKeys, ...belowKeys];
   const orderKey = order.join(",");
   // Once the full report is live it already covers the result, so this section reverts to "Preview".
   // "Before the match" everywhere, except a finished match with no report yet, where the block opens with the result.
-  const sectionLabel = (k: SectionKey) => (k === "preview" && phase === "POST" && !report ? "Result and preview" : SECTION_LABEL[k]);
+  // Section headings. The season stats carry the fixture name ("Chelsea v Newcastle stats"); the in-game
+  // stats say "Live stats" during the match and "Match stats" after it, so the two never share a name.
+  const sectionLabel = (k: SectionKey) =>
+    k === "preview" && phase === "POST" && !report ? "Result and preview"
+    : k === "pack" ? `${homeTeam.name} v ${awayTeam.name} stats`
+    : k === "stats" ? (phase === "LIVE" ? "Live stats" : "Match stats")
+    : SECTION_LABEL[k];
+  // Sticky section bar: short labels.
+  const navLabel = (k: SectionKey) => (k === "pack" ? "Stats" : k === "stats" ? (phase === "LIVE" ? "Live stats" : "Match stats") : sectionLabel(k));
   const node: Record<Exclude<SectionKey, "odds">, React.ReactNode> = {
+    pack: statsPack ? (
+      <StatsPack pack={statsPack} data={data} rows={marketPhase === "PRE" ? oddsRows : null} affiliate={affiliate?.affiliate ?? null}
+        markets={feedPreMatch ? [...(liveFt ? [liveFt] : []), ...moreMarkets(feedMarkets, nowTick)] : []} />
+    ) : null,
     events: <MatchFeed events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} colors={TEAM_COLORS} />,
     lineups: data.lineups ? <LineupsModule lineups={data.lineups} events={feedEvents} homeName={homeTeam.name} awayName={awayTeam.name} /> : null,
     h2h: <H2HTab data={data} colors={TEAM_COLORS} />,
     stats: <StatsTab data={data} phase={phase} colors={TEAM_COLORS} />,
+    players: hasRatings ? <PlayerRatings home={homeRatings} away={awayRatings} homeName={homeTeam.name} awayName={awayTeam.name} /> : null,
     preview: <PreviewBlock data={data} phase={phase} hasReport={!!report} absences={!reportPilot} />,
     faq: <MatchFaq home={homeTeam.name} away={awayTeam.name} league={fixture.league ?? ""} kickoffUtc={fixture.kickoffUtc} venue={fixture.venue}
       edgeiq={edgeiq} frozenAt={data.prediction?.frozen_at ?? null} rows={phase === "PRE" ? oddsRows : null} />,
@@ -488,7 +514,7 @@ export default function MatchLiveUpdater({
               {order.map((k) => (
                 <a key={k} href={`#${k}`} onClick={() => trackSectionJump({ section: k, matchId })}
                   className={`shrink-0 rounded-full px-3 py-1 font-body text-xs font-semibold transition-colors ${activeSection === k ? "bg-ink text-panel" : "text-muted hover:text-ink"}`}>
-                  {sectionLabel(k)}
+                  {navLabel(k)}
                 </a>
               ))}
             </nav>
@@ -534,6 +560,11 @@ export default function MatchLiveUpdater({
           <p className="mt-3 text-center font-body text-xs text-muted">
             {leagueHubPathFor(fixture.league) ? <Link href={leagueHubPathFor(fixture.league)!} className="hover:text-ink hover:underline underline-offset-2">{leagueLabel}</Link> : leagueLabel}{showKickoff ? "" : ` · ${fmtKickoff(fixture.kickoffUtc)}`}{fixture.venue ? ` · ${fixture.venue}` : ""}{fixture.referee ? ` · Ref: ${fixture.referee}` : ""}
           </p>
+          {marketPhase !== "OFF" && (
+            <div className="mt-3 flex justify-center">
+              <ShareMatchCard matchId={matchId} text={matchCardMeta(data).alt} image={matchCardPath(data, "post")} />
+            </div>
+          )}
         </div>
         {(latest || phase === "LIVE" || (phase !== "PRE" && data.stats)) && (
           <div className="mt-3 flex min-h-5 flex-wrap items-center justify-between gap-x-6 gap-y-2">
@@ -578,6 +609,9 @@ export default function MatchLiveUpdater({
           <Reveal label="Closing odds by bookmaker">
             <BestOddsPanel names={names} phase={marketPhase} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} feed={feedFt} />
           </Reveal>
+        ) : marketPhase === "LIVE" ? (
+          // In-play: bookmaker prices aren't collected after kick-off, so show them as the kick-off record.
+          <KickoffPrices names={names} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} />
         ) : (
           <BestOddsPanel names={names} phase={marketPhase} rows={oddsRows} matchId={matchId} league={fixture.league ?? ""} feed={feedFt} />
         )}
@@ -654,8 +688,10 @@ export default function MatchLiveUpdater({
           }
           return (
             <>
+              {/* The stats pack needs the full width for its table and card. */}
+              {sideKeys.includes("pack") && section("pack")}
               <div className="grid gap-x-10 gap-y-10 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-start">
-                <div className="min-w-0 space-y-10">{withLatePreview(sideKeys)}</div>
+                <div className="min-w-0 space-y-10">{withLatePreview(sideKeys.filter((k) => k !== "pack"))}</div>
                 {related}
               </div>
               {restKeys.includes("faq") && section("faq")}
@@ -832,16 +868,17 @@ function H2HTab({ data, colors }: { data: MatchDetail; colors: TeamColors }) {
 
 
 
-function InjuryList({ injuries }: { injuries: MatchInjury[] }) {
+function InjuryList({ injuries }: { injuries: Absence[] | null }) {
+  if (injuries === null) return <p className="font-data text-xs text-muted">No team news available for this match.</p>;
   if (injuries.length === 0) return <p className="font-data text-xs text-muted">No reported absences.</p>;
   return (
     <div className="space-y-1">
       {injuries.map((inj, i) => {
-        const badge = SEVERITY_BADGE[inj.severity ?? "unknown"] ?? SEVERITY_BADGE.unknown;
+        const badge = SEVERITY_BADGE[inj.severity];
         return (
           <div key={i} className="flex items-center gap-2">
             <span className={`inline-block shrink-0 rounded-md border px-1.5 py-0.5 font-data text-[9px] uppercase tracking-widest ${badge.className}`}>{badge.label}</span>
-            <span className="font-data text-xs text-ink">{inj.playerName}{inj.position ? <span className="text-muted"> · {inj.position}</span> : null}{inj.injuryType && inj.injuryType.toLowerCase() !== "unknown" ? <span className="text-muted"> · {inj.injuryType}</span> : null}</span>
+            <span className="font-data text-xs text-ink">{inj.playerName}{inj.reason ? <span className="text-muted"> · {inj.reason}</span> : null}</span>
           </div>
         );
       })}

@@ -136,9 +136,15 @@ function PriceCell({ signal, outcome, kind, oddsFmt, highlight, refined = false 
   const q = quoteFor(outcome, kind);
   // Logo sits right beside the price; every price in a column reserves the same width (wider only
   // when that column has a price of 10 or more), so logos and prices line up without a big gap.
-  const wide = SIDES.some((s) => { const x = quoteFor(signal.outcomes[s], kind); return !!x && x.price >= 10; });
-  const price = (v: number) => <span className={`inline-block text-right ${wide ? "min-w-[2.9em]" : "min-w-[2.3em]"}`}>{showPrice(v, oddsFmt)}</span>;
-  const btn = `relative z-20 flex w-full items-center justify-end gap-1 whitespace-nowrap rounded-[8px] py-1 pl-1.5 pr-2.5 font-data sm:gap-1.5 sm:pl-2 sm:pr-3 text-[13px] tabular-nums ${refined ? "font-semibold" : "font-bold"} transition-[filter] hover:brightness-105 active:brightness-95 ${
+  // Every price reserves five digit widths ("13.00", "33/10", "Evens"), the same on every card, so logos
+  // and prices line up across a whole list; a card only goes wider for a rare longer price.
+  const shown = SIDES.flatMap((s) => {
+    const x = quoteFor(signal.outcomes[s], kind), f = kind === "book" ? signal.outcomes[s].feed : undefined;
+    return [x ? showPrice(x.price, oddsFmt) : "", f?.odds != null ? showPrice(f.odds, oddsFmt) : ""];
+  });
+  const reserve = `${Math.max(5, ...shown.map((t) => t.length)) - 0.4}ch`; // "." and "/" are narrower than a digit
+  const price = (v: number) => <span className="inline-block text-right" style={{ minWidth: reserve }}>{showPrice(v, oddsFmt)}</span>;
+  const btn = `relative z-20 flex w-full items-center justify-end gap-0.5 whitespace-nowrap rounded-[8px] py-1 pl-1 pr-2 font-data sm:gap-1.5 sm:pl-2 sm:pr-3 text-[13px] tabular-nums ${refined ? "font-semibold" : "font-bold"} transition-[filter] hover:brightness-105 active:brightness-95 ${
     highlight ? "bg-[var(--ea-signal)] text-accent-fg" : "border border-line text-ink hover:border-muted"
   }`;
   const feed = kind === "book" ? outcome.feed : undefined;
@@ -416,7 +422,7 @@ export default function ValueSignalCard({
                             {cta && r.prices[sel] != null ? (
                               <a href={`/go/${cta.affiliateId}`} rel="sponsored nofollow" target="_blank"
                                 onClick={() => trackAffiliateClick({ bookmaker: cta.affiliateId, matchId: signal.match_id, league: signal.league, odds: r.prices[sel] })}
-                                title={`Bet at ${price} with ${r.displayName} (opens in a new tab)`}
+                                title={`Go to ${r.displayName}: ${price} (opens in a new tab)`}
                                 className="underline decoration-accent/50 decoration-dotted underline-offset-[3px] hover:text-accent-ink hover:decoration-solid">
                                 {price}
                               </a>

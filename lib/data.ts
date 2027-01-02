@@ -695,27 +695,34 @@ export interface LiveMatchCard {
    * prices are never shown on the live card.
    */
   bestOdds: { price: number; bookmaker: string; name: string; partner: boolean; cta: CtaAffiliate | null; at: string | null } | null;
+  /** The best exchange partner price (Matchbook, Betfair Exchange) for the same outcome, shown as a
+   *  secondary line so the exchange never takes the card's main button. */
+  exchangeOdds: { price: number; name: string; cta: CtaAffiliate } | null;
 }
 
 /** Attach each live card's best price (one odds_snapshots read for all cards). */
-async function attachLiveBestOdds(d: Db, cards: Omit<LiveMatchCard, "bestOdds">[]): Promise<LiveMatchCard[]> {
+async function attachLiveBestOdds(d: Db, cards: Omit<LiveMatchCard, "bestOdds" | "exchangeOdds">[]): Promise<LiveMatchCard[]> {
   if (cards.length === 0) return [];
   const snaps = await d.collection("odds_snapshots")
     .find({ matchId: { $in: cards.map((c) => c.matchId) as any[] } }, { projection: { matchId: 1, bookmaker: 1, prices: 1, fetchedAt: 1 } })
     .toArray();
   const ctaByBookmaker = await resolveCtaAffiliates([...new Set(snaps.map((s) => String(s.bookmaker)))]);
   return cards.map((c) => {
-    if (!c.modelPick) return { ...c, bestOdds: null };
+    if (!c.modelPick) return { ...c, bestOdds: null, exchangeOdds: null };
     const rows = snaps.filter((s) => String(s.matchId) === c.matchId).map((s) => ({
       bookmaker: String(s.bookmaker),
       prices: (s.prices ?? {}) as Record<"home" | "draw" | "away", number | null>,
       fetchedAt: s.fetchedAt instanceof Date ? s.fetchedAt.toISOString() : s.fetchedAt ? String(s.fetchedAt) : null,
       cta: ctaByBookmaker.get(String(s.bookmaker)) ?? null,
     }));
-    const { best, at } = sharedBestPrice(rows, c.modelPick);
+    // Bookmakers for the main button, exchanges on their own line (lib/bookmakers isExchange).
+    const { at } = sharedBestPrice(rows, c.modelPick);
+    const split = splitBestPrice(rows, c.modelPick);
+    const best = split.bookmaker.best, ex = split.exchange.best;
     return {
       ...c,
       bestOdds: best?.partner && best.cta ? { price: best.price, bookmaker: best.bookmaker, name: best.name, partner: true, cta: best.cta, at } : null,
+      exchangeOdds: ex?.partner && ex.cta ? { price: ex.price, name: ex.name, cta: ex.cta } : null,
     };
   });
 }
@@ -765,7 +772,7 @@ export async function getLiveMatches(): Promise<LiveMatchCard[]> {
     await mapWithConcurrency(apiIdList, 5, async (id) => [id, await getLiveFixtureEvents(id)] as const)
   );
 
-  return attachLiveBestOdds(d, matches.map((m): Omit<LiveMatchCard, "bestOdds"> => {
+  return attachLiveBestOdds(d, matches.map((m): Omit<LiveMatchCard, "bestOdds" | "exchangeOdds"> => {
     const mid = String(m._id);
     const apiId = m.sourceRefs?.apiFootballFixtureId as number | undefined;
     const live = apiId != null ? fixtureByApiId.get(apiId) : undefined;

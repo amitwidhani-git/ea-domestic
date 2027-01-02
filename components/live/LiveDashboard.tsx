@@ -221,7 +221,7 @@ export default function LiveDashboard({ initial }: { initial: LiveMatch[] }) {
       <div className="rounded-[14px] border border-line bg-panel p-8 text-center shadow-[var(--shadow)]">
         <p className="font-body text-[15px] font-semibold text-ink">No live matches right now — check back soon.</p>
         <p className="mt-1.5 font-body text-[13px] text-muted">Every match we track will appear here the moment it kicks off.</p>
-        <Link href="/schedule" className="mt-4 inline-flex items-center gap-1.5 font-body text-[13px] font-bold text-accent-ink hover:underline">
+        <Link href="/insights" className="mt-4 inline-flex items-center gap-1.5 font-body text-[13px] font-bold text-accent-ink hover:underline">
           View upcoming fixtures →
         </Link>
       </div>

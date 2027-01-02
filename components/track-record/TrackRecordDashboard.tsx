@@ -1,4 +1,6 @@
 import Link from "next/link";
+import type { LatestMatchday as Matchday } from "@/lib/matchReports/data";
+import ClubCrest from "@/components/ClubCrest";
 import type { CSSProperties } from "react";
 import BetanoPromo from "@/components/BetanoPromo";
 import WorldCupProof from "@/components/WorldCupProof";
@@ -276,23 +278,21 @@ function Ladder({ report }: { report: Report }) {
   );
 }
 
-function Form({ report }: { report: Report }) {
+function Form({ report, reportIds }: { report: Report; reportIds: Set<string> }) {
   if (!report.recent.length) return null;
   const wins = report.recent.filter((x) => x.correct).length;
   return (
     <div className="sec">
       <h2>Latest {report.recent.length} picks</h2>
-      <div className="sub">{wins} correct. Shown in kick-off order, nothing filtered</div>
+      <div className="sub">{wins} correct. Shown in kick-off order, nothing filtered. Tap a square to open that game</div>
       <div className="form">
-        {report.recent.map((r) => (
-          <div
-            key={r.matchId}
-            role="img"
-            className={`dot${r.correct ? " w" : ""}`}
-            title={`${r.label}: ${r.correct ? "correct" : "wrong"}`}
-            aria-label={`${r.label}: ${r.correct ? "correct" : "wrong"}`}
-          />
-        ))}
+        {report.recent.map((r) => {
+          const what = `${r.label}: ${r.correct ? "called correctly" : "pick didn't land"}${reportIds.has(r.matchId) ? ", read the report" : ""}`;
+          return (
+            <Link key={r.matchId} href={`/matches/${r.matchId}?from=${encodeURIComponent("/track-record")}`}
+              className={`dot${r.correct ? " w" : ""}`} title={what} aria-label={what} />
+          );
+        })}
       </div>
     </div>
   );
@@ -348,21 +348,95 @@ function MarketTab({ report }: { report: Report }) {
 }
 
 /* ============================== page ============================== */
+/** How the latest matchday went, right under the headline numbers: the score as a big figure, then
+ *  EdgeIQ's three biggest calls against the market, each with both crests, the result, EdgeIQ's and
+ *  the market's chance for what happened as bars, and its report. Flat: no cards. */
+function LatestMatchday({ m }: { m: Matchday }) {
+  const day = new Date(`${m.date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  const href = (id: string) => `/matches/${id}?from=${encodeURIComponent("/track-record")}`;
+  const rate = m.total > 0 ? Math.round((m.correct / m.total) * 100) : 0;
+  const bar = (label: string, v: number, color: string) => (
+    <div className="grid grid-cols-[52px_minmax(0,1fr)_36px] items-center gap-2 font-data text-xs">
+      <span style={{ color }}>{label}</span>
+      <span className="h-2 overflow-hidden rounded-full bg-[var(--s2)]" aria-hidden="true">
+        <span className="block h-full rounded-full" style={{ width: `${v}%`, background: color }} />
+      </span>
+      <b className="text-right font-semibold tabular-nums" style={{ color }}>{v}%</b>
+    </div>
+  );
+  return (
+    <section className="sec" aria-labelledby="latest-matchday">
+      <h2 id="latest-matchday">Latest matchday · {day}</h2>
+      {m.total > 0 && (
+        <div className="mt-3">
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+            <span className="font-data text-[44px] font-semibold leading-none tracking-[-0.02em] text-[var(--g)] tabular-nums">
+              {m.correct}<span className="text-[var(--mut)]">/{m.total}</span>
+            </span>
+            <span className="pb-1 font-body text-sm text-[var(--mut)]">reported games called correctly ({rate}%)</span>
+          </div>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--s2)]" aria-hidden="true">
+            <span className="block h-full rounded-full bg-[var(--g)]" style={{ width: `${rate}%` }} />
+          </div>
+        </div>
+      )}
+      {m.calls.length > 0 && (
+        <>
+          <div className="mt-8 font-body text-[15px] font-semibold leading-tight text-ink">Biggest calls against the market</div>
+          <div className="mt-1 font-body text-xs text-[var(--mut)]">EdgeIQ&apos;s and the market&apos;s chance for the result that happened</div>
+          {/* Phones: a sideways swipe, one call at a time with the next peeking in, snapping into place.
+              From sm up: the three side by side. The page's 16px side padding is bled so the swipe runs edge to edge. */}
+          <div role="list" aria-label="Biggest calls against the market"
+            className="-mx-4 mt-5 flex snap-x snap-mandatory scroll-px-4 gap-6 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:snap-none sm:grid-cols-3 sm:gap-x-10 sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden">
+            {m.calls.map((c) => (
+              <div key={c.id} role="listitem" className="flex w-[82%] shrink-0 snap-start flex-col sm:w-auto">
+                <Link href={href(c.id)} className="group block">
+                  {([["home", c.home, c.homeScore], ["away", c.away, c.awayScore]] as const).map(([side, t, g]) => (
+                    <span key={side} className="flex items-center gap-2.5 py-0.5">
+                      <ClubCrest apiFootballId={t.apiFootballId} clubName={t.name} size={22} />
+                      <span className="min-w-0 flex-1 truncate font-body text-[15px] font-semibold text-ink group-hover:text-accent">{t.name}</span>
+                      <span className="font-data text-[17px] font-semibold tabular-nums text-ink">{g}</span>
+                    </span>
+                  ))}
+                </Link>
+                <div className="mt-1 font-data text-[11px] text-[var(--mut)]">{c.league}</div>
+                <div className="mt-3 space-y-1.5">
+                  {bar("EdgeIQ", c.edge, "var(--ea-model)")}
+                  {bar("Market", c.market, "var(--ea-market)")}
+                </div>
+                <div className="mt-2.5 font-body text-[13px] font-semibold text-accent-ink">+{c.edge - c.market} points ahead of the market</div>
+                <Link href={href(c.id)} className="mt-2 inline-flex min-h-9 items-center font-body text-[13px] font-medium text-accent-ink underline-offset-4 hover:underline">Read report</Link>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      <Link href="/track-record?tab=games" scroll={false} className="mt-4 inline-flex min-h-9 items-center font-body text-[13px] font-medium text-accent-ink underline-offset-4 hover:underline">
+        Every game in the Game record →
+      </Link>
+    </section>
+  );
+}
+
 export default function TrackRecordDashboard({
-  report, tab, games, gameQuery, gameLeagues,
+  report, tab, games, gameQuery, gameLeagues, matchday = null, recentReportIds = [],
 }: {
   report: Report;
   tab: TrackRecordTab;
   games: GamePage | null;
   gameQuery: GameQuery;
   gameLeagues: { code: string; name: string }[];
+  /** The latest matchday with reports (lib/matchReports/data getLatestMatchday). */
+  matchday?: Matchday | null;
+  /** Which of the latest 20 picks have a published report. */
+  recentReportIds?: string[];
 }) {
   return (
     <div className="tr">
       <h1>Track record</h1>
       <p>
         A permanent log, not a highlight reel. Every Edge Analysts prediction goes live before kick-off and is never altered,
-        removed or rewritten, whether it&apos;s right or wrong.
+        removed or rewritten, whatever the result.
       </p>
       <p style={{ marginTop: 6, fontSize: 13 }}>Updated {report.asOf}</p>
       {SHOW_FULL_RESULTS_LINK && (
@@ -372,6 +446,7 @@ export default function TrackRecordDashboard({
       )}
       <Integrity report={report} />
       <Pulse report={report} />
+      {matchday && <LatestMatchday m={matchday} />}
 
       <nav className="tabs" aria-label="Track record views">
         {TABS.map((t) => (
@@ -402,7 +477,7 @@ export default function TrackRecordDashboard({
           <div className="sec"><div style={{ maxWidth: 420 }}><DrawStat report={report} /></div></div>
           <div className="sec"><BetanoPromo /></div>
           <Ladder report={report} />
-          <Form report={report} />
+          <Form report={report} reportIds={new Set(recentReportIds)} />
         </>
       )}
       {tab === "market" && <MarketTab report={report} />}

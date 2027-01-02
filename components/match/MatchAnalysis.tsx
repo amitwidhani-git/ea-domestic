@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useState } from "react";
 import type { Analysis, DayRow, Outcome } from "@/lib/matchReports/types";
 import styles from "./MatchAnalysis.module.css";
 
@@ -141,31 +142,55 @@ export function StatBars({ analysis, inline = false }: { analysis: Analysis; inl
   );
 }
 
-/** Track Record page: the latest matchday's reports, ranked by EdgeIQ's margin over the market. */
+/** Track Record page: the latest matchday's reports, ranked by EdgeIQ's margin over the market on the
+ *  result that happened. The five biggest calls show first; the rest open with "Show all", and every
+ *  game (each linking to its match page and report) is in the Game record tab. */
+const DAY_BOARD_FIRST = 5;
 export function DayBoard({ rows, date }: { rows: DayRow[]; date: string }) {
+  const [all, setAll] = useState(false);
   if (rows.length === 0) return null;
   const sorted = [...rows].sort((a, b) => b.edge - b.market - (a.edge - a.market));
-  const day = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const shown = all ? sorted : sorted.slice(0, DAY_BOARD_FIRST);
+  const day = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
   return (
-    <section className="space-y-3">
-      <h2 className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">{day}&apos;s reports</h2>
-      <ul className="divide-y divide-line/60 border-y border-line">
-        {sorted.map((r) => (
-          <li key={r.id}>
-            <Link href={`/matches/${r.id}`} className="flex items-center justify-between gap-3 py-2 hover:text-accent">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-body text-sm">{r.label}</span>
-                <span className="block font-data text-[11px] text-muted">{r.league} · {r.score}</span>
-              </span>
-              <span className="shrink-0 text-right font-data text-xs">
-                <span className="text-[var(--ea-model)]">{r.edge}%</span>
-                <span className="text-muted"> vs </span>
-                <span className="text-[var(--ea-market)]">{r.market}%</span>
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+    <section aria-labelledby="day-board-heading" className="space-y-3">
+      <h2 id="day-board-heading" className="font-body text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">{day}&apos;s reports</h2>
+      <p className="font-body text-xs text-muted">
+        EdgeIQ&apos;s biggest calls against the market: what <span className="text-[var(--ea-model)]">EdgeIQ</span> and
+        the <span className="text-[var(--ea-market)]">market</span> gave the result that actually happened.
+      </p>
+      <div>
+        <div aria-hidden="true" className="flex justify-end pb-1.5 font-body text-[11px] font-medium text-muted">
+          <span className="whitespace-nowrap"><span className="text-[var(--ea-model)]">EdgeIQ</span> vs <span className="text-[var(--ea-market)]">Market</span></span>
+        </div>
+        <ul className="divide-y divide-line/60 border-y border-line">
+          {shown.map((r) => (
+            <li key={r.id}>
+              <Link href={`/matches/${r.id}`} className="flex items-center justify-between gap-3 py-2 hover:text-accent">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-body text-sm">{r.label}</span>
+                  <span className="block font-data text-[11px] text-muted">{r.league} · {r.score}</span>
+                </span>
+                <span className="shrink-0 text-right font-data text-xs tabular-nums" aria-label={`EdgeIQ ${r.edge}% against the market's ${r.market}% for the result`}>
+                  <span className="text-[var(--ea-model)]">{r.edge}%</span>
+                  <span className="text-muted"> vs </span>
+                  <span className="text-[var(--ea-market)]">{r.market}%</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        {!all && sorted.length > DAY_BOARD_FIRST && (
+          <button type="button" onClick={() => setAll(true)} className="inline-flex min-h-9 items-center font-body text-[13px] font-medium text-accent-ink underline-offset-4 hover:underline">
+            Show all {sorted.length}
+          </button>
+        )}
+        <Link href="/track-record?tab=games" className="inline-flex min-h-9 items-center font-body text-[13px] font-medium text-accent-ink underline-offset-4 hover:underline">
+          Every game in the Game record →
+        </Link>
+      </div>
     </section>
   );
 }

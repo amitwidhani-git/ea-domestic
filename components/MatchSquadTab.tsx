@@ -1,17 +1,13 @@
 "use client";
 import ClubCrest from "@/components/ClubCrest";
-import type { MatchDetail, MatchInjury, LineupTeam, LineupPlayer, FormResult, MatchTeam, TeamSquad, SquadPlayer, SquadPosition } from "@/lib/matchDetail";
+import type { MatchDetail, LineupTeam, LineupPlayer, FormResult, MatchTeam, TeamSquad, SquadPlayer, SquadPosition } from "@/lib/matchDetail";
+import type { Absence, InjurySeverity } from "@/lib/injuries";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Doc = Record<string, any>;
 
-const SEVERITY_BADGE: Record<string, { label: string; className: string }> = {
+const SEVERITY_BADGE: Record<InjurySeverity, { label: string; className: string }> = {
   suspension: { label: "SUSP", className: "border-loss text-loss" },
   high: { label: "OUT", className: "border-warn/60 text-warn" },
   medium: { label: "DOUBT", className: "border-caution/60 text-caution" },
-  low: { label: "50/50", className: "border-muted text-muted" },
-  international: { label: "INTL", className: "border-info/60 text-info" },
-  unknown: { label: "?", className: "border-muted text-muted" },
 };
 
 function posGroup(pos: string | null): { label: string; className: string } {
@@ -20,16 +16,6 @@ function posGroup(pos: string | null): { label: string; className: string } {
   if (p === "D" || /CB|LB|RB|LWB|RWB|DEF/.test(p)) return { label: "DEF", className: "border-blue-500/60 text-blue-400" };
   if (p === "M" || /CDM|CAM|CM|DM|AM|MID/.test(p)) return { label: "MID", className: "border-yellow-500/60 text-yellow-400" };
   return { label: "ATT", className: "border-accent text-accent" };
-}
-
-function ratingColor(r: number | string | null | undefined): string {
-  if (r == null) return "text-muted";
-  const n = typeof r === "number" ? r : parseFloat(r);
-  if (isNaN(n)) return "text-muted";
-  if (n >= 8.0) return "text-accent";
-  if (n >= 7.0) return "text-green-400";
-  if (n >= 6.0) return "text-ink";
-  return "text-loss";
 }
 
 const fmtRating = (att: number | null) =>
@@ -57,16 +43,17 @@ function OverviewColumn({ team, lineup }: { team: MatchTeam; lineup: LineupTeam 
 
 // ---------------------------------------------------------------- section 2
 
-function InjuryList({ injuries }: { injuries: MatchInjury[] }) {
+function InjuryList({ injuries }: { injuries: Absence[] | null }) {
+  if (injuries === null) return <p className="font-data text-xs text-muted">No team news available for this match.</p>;
   if (injuries.length === 0) return <p className="font-data text-xs text-muted">No reported absences.</p>;
   return (
     <div className="space-y-1">
       {injuries.map((inj, i) => {
-        const badge = SEVERITY_BADGE[inj.severity ?? "unknown"] ?? SEVERITY_BADGE.unknown;
+        const badge = SEVERITY_BADGE[inj.severity];
         return (
           <div key={i} className="flex items-center gap-2">
             <span className={`inline-block shrink-0 rounded-md border px-1.5 py-0.5 font-data text-[9px] uppercase tracking-widest ${badge.className}`}>{badge.label}</span>
-            <span className="font-data text-xs text-ink">{inj.playerName}{inj.position ? <span className="text-muted"> · {inj.position}</span> : null}{inj.injuryType && inj.injuryType.toLowerCase() !== "unknown" ? <span className="text-muted"> · {inj.injuryType}</span> : null}</span>
+            <span className="font-data text-xs text-ink">{inj.playerName}{inj.reason ? <span className="text-muted"> · {inj.reason}</span> : null}</span>
           </div>
         );
       })}
@@ -169,73 +156,6 @@ function SquadColumn({ team, squad }: { team: string; squad: TeamSquad | null })
   );
 }
 
-// ---------------------------------------------------------------- section 3 (post-match table)
-
-interface PlayerStat {
-  playerName?: string; teamId?: string; rating?: number | string | null; minutes?: number | null;
-  goals?: number | null; assists?: number | null; shots?: number | null; shotsOnTarget?: number | null;
-  passes?: number | null; passAccuracy?: number | null; yellowCards?: number | null; redCards?: number | null;
-}
-
-function ratingNum(p: PlayerStat): number {
-  const n = typeof p.rating === "number" ? p.rating : parseFloat(String(p.rating ?? ""));
-  return isNaN(n) ? -1 : n;
-}
-
-function PerformanceTable({ title, players }: { title: string; players: PlayerStat[] }) {
-  const sorted = [...players].sort((a, b) => ratingNum(b) - ratingNum(a));
-  const motm = sorted.find((p) => ratingNum(p) >= 0);
-  return (
-    <div>
-      <p className="mb-2 font-data text-[9px] uppercase tracking-widest text-muted">{title}</p>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[280px] border-collapse font-data text-xs">
-          <thead>
-            <tr className="border-b border-line text-left text-[9px] uppercase tracking-widest text-muted">
-              <th className="py-1.5 pr-2">Player</th>
-              <th className="hidden py-1.5 pr-2 sm:table-cell">Pos</th>
-              <th className="hidden py-1.5 pr-2 sm:table-cell">Mins</th>
-              <th className="py-1.5 pr-2 text-right">Rating</th>
-              <th className="py-1.5 pr-2 text-right">Goals</th>
-              <th className="hidden py-1.5 pr-2 text-right sm:table-cell">Assists</th>
-              <th className="hidden py-1.5 pr-2 text-right sm:table-cell">Shots</th>
-              <th className="hidden py-1.5 text-right sm:table-cell">Pass%</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.map((p, i) => (
-              <tr key={i} className="border-b border-line/60">
-                <td className="py-1.5 pr-2 text-ink">
-                  {p.playerName}
-                  {(p.goals ?? 0) > 0 ? " ⚽" : ""}
-                  {(p.redCards ?? 0) > 0 ? " 🟥" : (p.yellowCards ?? 0) > 0 ? " 🟨" : ""}
-                </td>
-                <td className="hidden py-1.5 pr-2 text-muted sm:table-cell">—</td>
-                <td className="hidden py-1.5 pr-2 text-ink sm:table-cell">{p.minutes ?? "—"}</td>
-                <td className={`py-1.5 pr-2 text-right font-semibold ${ratingColor(p.rating)}`}>{p.rating ?? "—"}</td>
-                <td className="py-1.5 pr-2 text-right text-ink">{p.goals ?? 0}</td>
-                <td className="hidden py-1.5 pr-2 text-right text-ink sm:table-cell">{p.assists ?? 0}</td>
-                <td className="hidden py-1.5 pr-2 text-right text-ink sm:table-cell">{p.shots ?? 0}</td>
-                <td className="hidden py-1.5 text-right text-ink sm:table-cell">{p.passAccuracy != null ? `${p.passAccuracy}%` : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {motm && (
-        <div className="mt-2 rounded-[10px] border border-accent/30 bg-accent/5 p-3 font-data text-xs">
-          <p className="text-[9px] uppercase tracking-widest text-muted">★ Best performer</p>
-          <p className="mt-1 text-ink">
-            {motm.playerName} <span className={ratingColor(motm.rating)}>{motm.rating}</span>
-            {(motm.goals ?? 0) > 0 ? ` · ${motm.goals} goal${(motm.goals ?? 0) > 1 ? "s" : ""}` : ""}
-            {(motm.shotsOnTarget ?? 0) > 0 ? ` · ${motm.shotsOnTarget} shots on target` : ""}
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------- section 4 (form)
 
 export function FormRow({ team, form }: { team: string; form: FormResult[] }) {
@@ -279,12 +199,8 @@ export function FormRow({ team, form }: { team: string; form: FormResult[] }) {
 // ---------------------------------------------------------------- main
 
 export default function MatchSquadTab({ data, phase }: { data: MatchDetail; phase: "PRE" | "LIVE" | "POST" }) {
-  const { homeTeam, awayTeam, lineups, homeInjuries, awayInjuries, playerStats, homeForm, awayForm, homeSquad, awaySquad } = data;
-  const stats = (playerStats ?? []) as PlayerStat[];
-  const hasStats = stats.length > 0;
-  const homePlayers = stats.filter((p) => p.teamId === homeTeam.id);
-  const awayPlayers = stats.filter((p) => p.teamId === awayTeam.id);
-  const noInjuries = homeInjuries.length === 0 && awayInjuries.length === 0;
+  const { homeTeam, awayTeam, lineups, homeInjuries, awayInjuries, homeForm, awayForm, homeSquad, awaySquad } = data;
+  const noInjuries = homeInjuries?.length === 0 && awayInjuries?.length === 0;
 
   return (
     <div className="space-y-8">
@@ -322,15 +238,10 @@ export default function MatchSquadTab({ data, phase }: { data: MatchDetail; phas
         )}
       </div>
 
-      {/* ── Player stats / lineups / squad ── */}
+      {/* ── Lineups / squad ── */}
       <div>
-        <h2 className="mb-3 font-display text-xl tracking-wide">{hasStats ? "Player Performance" : lineups ? "Confirmed Lineups" : "Current Squad"}</h2>
-        {hasStats ? (
-          <div className="grid gap-6 sm:grid-cols-2">
-            <PerformanceTable title={`${homeTeam.name} Performance`} players={homePlayers} />
-            <PerformanceTable title={`${awayTeam.name} Performance`} players={awayPlayers} />
-          </div>
-        ) : lineups ? (
+        <h2 className="mb-3 font-display text-xl tracking-wide">{lineups ? "Confirmed Lineups" : "Current Squad"}</h2>
+        {lineups ? (
           <div className="grid gap-6 sm:grid-cols-2">
             <XIColumn team={homeTeam.name} lineup={lineups.home} />
             <XIColumn team={awayTeam.name} lineup={lineups.away} />
