@@ -110,7 +110,7 @@ export async function getLiveOverlayFor(apiFixtureId: number | null): Promise<Li
   return fixtures.find((f) => f.apiFixtureId === apiFixtureId) ?? null;
 }
 
-interface ApiFootballEvent {
+export interface ApiFootballEvent {
   time?: { elapsed?: number | null; extra?: number | null };
   team?: { id?: number | null };
   player?: { name?: string | null };
@@ -118,6 +118,18 @@ interface ApiFootballEvent {
   type?: string | null;    // "Goal" | "Card" | "subst" | "Var"
   detail?: string | null;  // "Normal Goal" | "Yellow Card" | "Red Card" | …
 }
+
+/** API-Football's event shape -> the one the match_stats pipeline stores. */
+export const toRawEvents = (raw: ApiFootballEvent[]): RawMatchEvent[] =>
+  raw.map((e) => ({
+    elapsed: e.time?.elapsed ?? null,
+    extra: e.time?.extra ?? null,
+    kind: e.type ?? null,
+    detail: e.detail ?? null,
+    teamId: e.team?.id ?? null,
+    playerName: e.player?.name ?? null,
+    assistName: e.assist?.name ?? null,
+  }));
 
 /**
  * Goal/card/substitution events for one fixture, fetched directly from
@@ -148,15 +160,7 @@ export async function getLiveFixtureEvents(apiFixtureId: number): Promise<RawMat
 
     const data = await res.json();
     const raw: ApiFootballEvent[] = Array.isArray(data?.response) ? data.response : [];
-    const mapped: RawMatchEvent[] = raw.map((e) => ({
-      elapsed: e.time?.elapsed ?? null,
-      extra: e.time?.extra ?? null,
-      kind: e.type ?? null,
-      detail: e.detail ?? null,
-      teamId: e.team?.id ?? null,
-      playerName: e.player?.name ?? null,
-      assistName: e.assist?.name ?? null,
-    }));
+    const mapped = toRawEvents(raw);
     cache.set(apiFixtureId, { data: mapped, expiresAt: Date.now() + LIVE_DETAIL_TTL_MS });
     return mapped;
   } catch (err) {
@@ -174,7 +178,7 @@ interface ApiFootballStatItem {
   type?: string | null;   // "Ball Possession" | "Total Shots" | …
   value?: number | string | null;
 }
-interface ApiFootballTeamStats {
+export interface ApiFootballTeamStats {
   team?: { id?: number | null };
   statistics?: ApiFootballStatItem[];
 }
@@ -197,6 +201,21 @@ const STAT_TYPE_TO_KEY: Record<string, string> = {
   "Total passes": "total_passes",
   "Passes accurate": "passes_accurate",
 };
+
+/** API-Football's two team blocks -> home/away records under the pipeline's stat keys. */
+export function toFixtureStats(raw: ApiFootballTeamStats[], homeApiFootballId: number | null): LiveFixtureStats {
+  const toRecord = (items: ApiFootballStatItem[] | undefined): Record<string, number | string> => {
+    const out: Record<string, number | string> = {};
+    for (const item of items ?? []) {
+      const key = item.type ? STAT_TYPE_TO_KEY[item.type] : undefined;
+      if (key && item.value != null) out[key] = item.value;
+    }
+    return out;
+  };
+  const homeEntry = homeApiFootballId != null ? raw.find((r) => r.team?.id === homeApiFootballId) ?? raw[0] : raw[0];
+  const awayEntry = raw.find((r) => r !== homeEntry) ?? raw[1];
+  return { home: toRecord(homeEntry?.statistics), away: toRecord(awayEntry?.statistics) };
+}
 
 /**
  * Team statistics (shots, possession, cards, passes, …) for one fixture,
@@ -228,19 +247,7 @@ export async function getLiveFixtureStats(apiFixtureId: number, homeApiFootballI
     const raw: ApiFootballTeamStats[] = Array.isArray(data?.response) ? data.response : [];
     if (raw.length === 0) return cached?.data ?? null;
 
-    const toRecord = (items: ApiFootballStatItem[] | undefined): Record<string, number | string> => {
-      const out: Record<string, number | string> = {};
-      for (const item of items ?? []) {
-        const key = item.type ? STAT_TYPE_TO_KEY[item.type] : undefined;
-        if (key && item.value != null) out[key] = item.value;
-      }
-      return out;
-    };
-
-    const homeEntry = homeApiFootballId != null ? raw.find((r) => r.team?.id === homeApiFootballId) ?? raw[0] : raw[0];
-    const awayEntry = raw.find((r) => r !== homeEntry) ?? raw[1];
-
-    const result: LiveFixtureStats = { home: toRecord(homeEntry?.statistics), away: toRecord(awayEntry?.statistics) };
+    const result = toFixtureStats(raw, homeApiFootballId);
     cache.set(apiFixtureId, { data: result, expiresAt: Date.now() + LIVE_DETAIL_TTL_MS });
     return result;
   } catch (err) {
